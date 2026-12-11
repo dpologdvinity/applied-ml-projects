@@ -1,0 +1,15 @@
+{
+  "id": "kaitlynbassford/home-credit-default-xgboost-vs-mlp-7-configs-each",
+  "title": "Home Credit Default: XGBoost vs MLP, 7 Configs Each",
+  "code_file": "hw2_home_credit.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "false",
+  "enable_gpu": "false",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [],
+  "competition_sources": ["home-credit-default-risk"],
+  "kernel_sources": [],
+  "model_sources": []
+}

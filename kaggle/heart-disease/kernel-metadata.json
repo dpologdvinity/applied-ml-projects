@@ -1,0 +1,15 @@
+{
+  "id": "kaitlynbassford/uci-heart-disease-920-patients-naive-bayes-vs-linear",
+  "title": "UCI Heart Disease: 920 Patients, Naive Bayes vs Linear",
+  "code_file": "uci-heart-disease.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "false",
+  "enable_gpu": "false",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": ["hamnawaseem112222222/uci-heart-disease-dataset"],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
