@@ -1,0 +1,14 @@
+# Lint configuration for the notebooks. The notebooks are the submitted
+# coursework and keep their outputs, so linting is limited to real errors
+# (syntax, undefined names, unused imports) plus import/indentation hygiene.
+[tool.ruff]
+line-length = 120
+extend-include = ["*.ipynb"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+# Notebook style the cells rely on: several imports per line (E401), imports after a
+# constant in the setup cell (E402), `a; b` on one plotting line (E702), short lambdas
+# (E731) and `l` as a layer index (E741). Real errors (syntax, undefined or unused
+# names) still fail the check.
+ignore = ["E401", "E402", "E702", "E731", "E741"]

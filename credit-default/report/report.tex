@@ -1,0 +1,301 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.8in,top=0.75in,bottom=0.75in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{url}
+\graphicspath{{../figures/}}
+% Clickable links with pdfTeX primitives (hyperref is unavailable on the build machine).
+\newcommand{\secdest}[1]{\pdfdest name{#1} xyz\relax}
+\newcommand{\seclink}[2]{\pdfstartlink attr{/Border[0 0 0]} goto name{#1}\relax #2\pdfendlink}
+\newcommand{\textlink}[2]{\pdfstartlink attr{/Border[0 0 0]} user{/Subtype/Link/A<</S/URI/URI(#1)>>}\relax #2\pdfendlink}
+\newcommand{\weblink}[1]{\pdfstartlink attr{/Border[0 0 0]} user{/Subtype/Link/A<</S/URI/URI(#1)>>}\relax\url{#1}\pdfendlink}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+\setlength{\parskip}{2pt}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=2pt}
+\newcommand{\cc}[1]{\texttt{#1}}
+\setlength{\emergencystretch}{3em}
+
+\begin{document}
+\begin{center}
+{\LARGE From Trees to Neural Networks\par}
+\vspace{4pt}
+{\large GBDT vs.\ MLP on the Home Credit Default Risk Dataset\par}
+\vspace{8pt}
+{\large Kaitlyn Bassford\par}
+\end{center}
+
+\subsection*{Page map}
+\begin{center}\small
+\begin{tabular}{|l|l|c|}
+\hline
+\textbf{Step} & \textbf{Report section} & \textbf{Page} \\
+\hline
+5a & \seclink{sec:intro}{Introduction} & \seclink{sec:intro}{\pageref{sec:intro}} \\
+1 & \seclink{sec:data}{1 Data Preparation} & \seclink{sec:data}{\pageref{sec:data}} \\
+2 & \seclink{sec:gbdt}{2 GBDT Implementation} & \seclink{sec:gbdt}{\pageref{sec:gbdt}} \\
+3 & \seclink{sec:mlp}{3 MLP Implementation} & \seclink{sec:mlp}{\pageref{sec:mlp}} \\
+4f, 5d & \seclink{sec:disc}{4 GBDT vs.\ MLP Comparison and Discussion} & \seclink{sec:disc}{\pageref{sec:disc}} \\
+4a--e & \seclink{sec:eval}{5 Evaluation \& Visualization} & \seclink{sec:eval}{\pageref{sec:eval}} \\
+5e & \seclink{sec:ai}{6 AI Tool Usage Disclosure} & \seclink{sec:ai}{\pageref{sec:ai}} \\
+-- & \seclink{sec:colab}{Colab Notebook} & \seclink{sec:colab}{\pageref{sec:colab}} \\
+\hline
+\end{tabular}
+\end{center}
+
+%% =====================================================================
+\section*{Introduction}
+\label{sec:intro}\secdest{sec:intro}
+\textbf{Task.} Binary classification: given the information a lender has when a loan application arrives (income, credit amount, employment, family situation, housing, external credit scores, document flags), predict \cc{TARGET}~$=1$, an applicant who later had payment difficulties. Positives are rare (8.1\%), so the primary metric is \textbf{average precision} (AP), precision averaged over the recall increments of the precision--recall curve (not trapezoidal area), whose no-skill level equals the positive-class proportion.
+
+\textbf{Dataset.} We use \cc{application\_train.csv} from the \textlink{https://www.kaggle.com/competitions/home-credit-default-risk}{Kaggle Home Credit Default Risk} competition (307,511 applicants, 122 columns). As required, we drop the ID \cc{SK\_ID\_CURR}, separate \cc{TARGET}, and draw one \textbf{30,000-row sample stratified on \cc{TARGET}} (\cc{random\_state=42}) that is used for every experiment. No other tables are joined. This is a historical benchmark: the scores below say nothing about current lending performance.
+
+%% =====================================================================
+\section{Data Preparation}
+\label{sec:data}\secdest{sec:data}
+
+\subsection{What the data looks like (1a)}
+The sample has \textbf{30,000 rows} and \textbf{120 predictors}: 16 categorical (text) columns and 104 numeric columns, 32 of which are 0/1 flags (e.g.\ \cc{FLAG\_DOCUMENT\_*}). The positive-class proportion is \textbf{8.07\%} (2,422 applicants).
+
+\textbf{Missing values} are pervasive: 65 of the 120 predictors have missing values, 34 of them are more than 50\% missing, 24.7\% of all cells are empty, and 97\% of rows have at least one missing value. Most high-missing columns describe the applicant's building (\cc{*\_AVG}, \cc{*\_MODE}, \cc{*\_MEDI}); others are \cc{OWN\_CAR\_AGE} (missing when the applicant has no car), \cc{EXT\_SOURCE\_1} (56\% missing) and \cc{OCCUPATION\_TYPE} (about 31\% missing). Here missingness carries information about the applicant (no car, no recorded occupation), so it is not random.
+
+\textbf{Special values and cleaning choices.} These are fixed, row-by-row rules that learn nothing from the data, so applying them before the split cannot leak information.
+\begin{itemize}
+\item \cc{DAYS\_EMPLOYED} $= 365243$ (about 1,000 years) appears in \textbf{5,397 rows (18\%)}, 5,396 of them pensioners: a placeholder for ``not employed'', not a duration. We set it to missing and add a 0/1 flag \cc{DAYS\_EMPLOYED\_ANOM}, because these applicants default less (5.6\% vs.\ 8.6\% in the training rows) and the fake value would otherwise dominate the column's scale for the MLP.
+\item \cc{CODE\_GENDER} $=$ \cc{"XNA"} (1 row) $\rightarrow$ missing, which becomes the \cc{"missing"} category.
+\item \cc{ORGANIZATION\_TYPE} $=$ \cc{"XNA"} (the same 5,397 rows) is kept as its own category, because it means ``no employer''.
+\item \textbf{No rows or columns are dropped.} Dropping incomplete rows would remove almost every row, and dropping high-missing columns would throw away the informative ``is this missing?'' signal. Instead, both models receive the missingness explicitly (next section).
+\end{itemize}
+
+\subsection{Split and preprocessing (1b--1d)}
+We make a \textbf{stratified 70/15/15 split} (\cc{random\_state=42}): first 70\% train vs.\ 30\% temporary, then the temporary part split 50/50 into validation and test, both stratified on \cc{TARGET} (Table~\ref{tab:split}). The same rows are used for both models. Model evaluation on the test set happened once, after every choice was fixed. (Caveat: the notebook's \cc{DAYS\_EMPLOYED} default-rate check used all 30k rows; on training rows only the rates are 5.6\% vs.\ 8.6\%, same decision.)
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Split & Rows & Positives & Positive rate \\
+\midrule
+Train & 21,000 & 1,695 & 8.07\% \\
+Validation & 4,500 & 364 & 8.09\% \\
+Test & 4,500 & 363 & 8.07\% \\
+\bottomrule
+\end{tabular}
+\caption{Stratified 70/15/15 split of the 30,000-row sample.}
+\label{tab:split}
+\end{table}
+
+All learned preprocessing is a scikit-learn \cc{ColumnTransformer} \textbf{fitted on the training rows only} and then applied unchanged to validation and test:
+\begin{itemize}
+\item \textbf{Categorical (both models):} missing $\rightarrow$ the category \cc{"missing"}, then one-hot encoding with \cc{handle\_unknown="ignore"}, so a category never seen in training becomes all zeros instead of an error.
+\item \textbf{Numeric, GBDT:} passed through unchanged, \emph{with} NaNs. XGBoost learns, at every split, which branch missing values should follow, so missingness is used directly. No scaling, because a tree split is a threshold rule (``Is income $>$ \$50k?'', Lecture~5); rescaling a feature moves the threshold but not which rows go left or right.
+\item \textbf{Numeric, MLP:} median imputation \emph{plus a missing-indicator column} for each of the 60 numeric columns with missing training values, so the MLP keeps the same ``was this missing?'' information the trees get. Then \cc{StandardScaler}. An MLP is trained by gradient descent (Lecture~7), and each weight's gradient is proportional to its input. Unscaled, \cc{AMT\_INCOME\_TOTAL} ($\sim\!10^5$) and \cc{EXT\_SOURCE\_2} ($0$--$1$) would need step sizes $10^5$ apart; Adam has a single \cc{learning\_rate\_init}, which would be ``too large $\rightarrow$ divergence'' for one and ``too small $\rightarrow$ slow'' for the other (Lecture~7).
+\end{itemize}
+The GBDT matrix has 247 columns; the MLP matrix has 307 (the same 247 plus 60 indicators). Both models therefore see the same information, just encoded differently. (The 247 columns are the 104 numeric predictors plus \cc{DAYS\_EMPLOYED\_ANOM}, and 142 one-hot columns.)
+
+%% =====================================================================
+\section{Gradient Boosted Decision Tree (GBDT) Implementation}
+\label{sec:gbdt}\secdest{sec:gbdt}
+
+\textbf{Setup.} \cc{xgboost.XGBClassifier} with \cc{tree\_method="hist"} and objective \cc{binary:logistic}. The constructor sets \cc{eval\_metric="logloss"}, \cc{early\_stopping\_rounds=50}, and an upper limit of \cc{n\_estimators=3000}. \cc{fit()} receives \cc{eval\_set} with the training set first and the validation set last, so validation controls early stopping; predictions use the best iteration. Baseline: \cc{max\_depth=4}, \cc{subsample=1.0}, \cc{reg\_lambda=1}, \cc{random\_state=42}.
+
+\textbf{Controlled experiments (7 configurations).} (i) Learning rate 0.01, 0.1, 0.3 with everything else fixed; (ii) \cc{max\_depth} 2 and 6 at the best learning rate; (iii) L2 regularization \cc{reg\_lambda} 10 and 100 at the best learning rate and depth. Selection used validation AP only.
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Config & lr & depth & $\lambda$ & Best iter. & Val log loss & Train AP & Val AP & Fit (s) \\
+\midrule
+G1 & 0.01 & 4 & 1 & 593 & 0.2477 & 0.372 & 0.2462 & 20.3 \\
+G2 & 0.1 & 4 & 1 & 68 & 0.2479 & 0.389 & 0.2442 & 4.1 \\
+G3 & 0.3 & 4 & 1 & 13 & 0.2499 & 0.329 & 0.2386 & 2.2 \\
+G4 & 0.01 & 2 & 1 & 1348 & 0.2497 & 0.288 & 0.2341 & 52.3 \\
+G5 & 0.01 & 6 & 1 & 306 & 0.2484 & 0.511 & 0.2462 & 19.8 \\
+\textbf{G6} & \textbf{0.01} & \textbf{4} & \textbf{10} & \textbf{701} & \textbf{0.2475} & \textbf{0.358} & \textbf{0.2463} & \textbf{33.2} \\
+G7 & 0.01 & 4 & 100 & 1723 & 0.2466 & 0.368 & 0.2447 & 73.9 \\
+\bottomrule
+\end{tabular}
+\caption{All GBDT settings tried (\cc{subsample}=1 throughout). Best iteration is zero-based, so the model uses best iter.\,+\,1 trees. Bold: selected by validation AP. G1, G5 and G6 differ by less than 0.0002 AP.}
+\label{tab:xgb}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{xgb_logloss.png}
+\caption{Left: training (dashed) and validation (solid) log loss for the three learning rates (log-scaled x-axis). Right: the selected model G6; early stopping keeps iteration 701.}
+\label{fig:xgbloss}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{xgb_importance.png}
+\caption{Selected GBDT: top 15 features by \textbf{total gain} (the summed loss reduction of all splits on a feature), shown as a share of total gain.}
+\label{fig:imp}
+\end{figure}
+
+\textbf{How the settings changed learning (2e).}
+\begin{itemize}
+\item \textbf{Learning rate} sets the step size of each tree. At 0.3 the validation loss hits its minimum after only 14 trees and then rises, while training loss keeps falling (Figure~\ref{fig:xgbloss}): fast convergence, quick overfitting, and the worst validation AP. At 0.01 the model needs 594 trees but descends smoothly and reaches the best validation loss and AP. Smaller steps converge more slowly but more precisely.
+\item \textbf{Tree complexity.} Depth 2 underfits: each tree can model only two-way interactions, so it needs 1,349 trees and still has the lowest AP (0.234). Depth 6 fits the training data much harder (train AP 0.51 vs.\ 0.37) without improving validation AP, a larger train--validation gap, i.e.\ more variance with no gain.
+\item \textbf{Regularization.} Raising \cc{reg\_lambda} shrinks leaf values, which slows learning much like a lower learning rate (702 and 1,724 trees instead of 594). $\lambda=100$ gives the lowest validation log loss, but its AP is slightly lower. The two metrics reward different things: log loss rewards calibrated probabilities, AP only the ranking.
+\end{itemize}
+Overall, once the learning rate is small and early stopping is on, the GBDT is \emph{insensitive} to depth and $\lambda$: validation AP varies by at most 0.002 among G1, G5, G6 and G7, which is well within noise for 364 validation positives. Early stopping did most of the regularization work.
+
+\textbf{Feature importance.} Using total gain (Figure~\ref{fig:imp}), the three external credit scores \cc{EXT\_SOURCE\_3}, \cc{\_2} and \cc{\_1} account for 55\% of all gain, followed by \cc{DAYS\_EMPLOYED}, \cc{AMT\_GOODS\_PRICE} and age (\cc{DAYS\_BIRTH}). This is an \emph{association}: it says which columns the trees used to reduce loss, not that changing them would change an applicant's risk.
+
+%% =====================================================================
+\section{Multi-Layer Perceptron (MLP) Implementation}
+\label{sec:mlp}\secdest{sec:mlp}
+
+\textbf{Setup.} \cc{sklearn.neural\_network.MLPClassifier} with \cc{solver="adam"}, \cc{activation="relu"}, default batch size (200), \cc{random\_state=42}. Training budget: \cc{max\_iter=60} epochs with \cc{early\_stopping=False}, so the model at the end of the budget is the one evaluated, and model selection uses the shared external validation set. Convergence warnings were captured for every run.
+
+\textbf{Controlled experiments (7 configurations, matching GBDT's 7).} (i) \cc{hidden\_layer\_sizes} (64,), (128, 64), (128, 64, 32) with \cc{learning\_rate\_init=0.001}, \cc{alpha=0.0001}; (ii) \cc{learning\_rate\_init} 0.0001 and 0.01 at the best architecture; (iii) L2 penalty \cc{alpha} 0.01 and 1.0 at the best architecture and learning rate.
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{llrrrrrrc}
+\toprule
+Config & Hidden layers & lr\_init & $\alpha$ & Final train loss & Train AP & Val AP & Fit (s) & Converged? \\
+\midrule
+M1 & (64) & 0.001 & 0.0001 & 0.111 & 0.875 & 0.155 & 46.0 & no \\
+M2 & (128, 64) & 0.001 & 0.0001 & 0.002 & 1.000 & 0.148 & 160.1 & no \\
+M3 & (128, 64, 32) & 0.001 & 0.0001 & 0.085 & 0.863 & 0.160 & 230.4 & no \\
+M4 & (128, 64, 32) & 0.0001 & 0.0001 & 0.158 & 0.708 & 0.190 & 193.4 & no \\
+M5 & (128, 64, 32) & 0.01 & 0.0001 & 0.040 & 0.989 & 0.153 & 139.3 & no \\
+M6 & (128, 64, 32) & 0.0001 & 0.01 & 0.168 & 0.703 & 0.192 & 104.2 & no \\
+\textbf{M7} & \textbf{(128, 64, 32)} & \textbf{0.0001} & \textbf{1.0} & \textbf{0.271} & \textbf{0.333} & \textbf{0.225} & \textbf{125.6} & no \\
+\bottomrule
+\end{tabular}
+\caption{All MLP settings tried (60-epoch budget). ``Converged? no'' means scikit-learn raised a \cc{ConvergenceWarning}: the loss was still improving by more than \cc{tol} when the 60-epoch budget ran out. Bold: selected by validation AP.}
+\label{tab:mlp}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{mlp_curves.png}
+\caption{Left: training loss (\cc{loss\_curve\_}, log loss plus L2 penalty) of the selected MLP M7. Right: training vs.\ validation AP for every configuration; the dotted line is the no-skill level (validation positive rate).}
+\label{fig:mlp}
+\end{figure}
+
+\textbf{Convergence.} All 7 runs raised a \cc{ConvergenceWarning} at 60 epochs. The warning means the 60-epoch budget ended before the loss stopped improving. The weakly regularized models had already overfit (M2 drove its training loss to 0.002, train AP 1.000, i.e.\ it memorized the training set); whether additional epochs would improve the strongly regularized M7 was not tested.
+
+\textbf{How the settings changed learning (3e).}
+\begin{itemize}
+\item \textbf{Depth/width.} With weak regularization, every architecture overfit massively (train AP 0.86--1.00, validation AP 0.15--0.16, Figure~\ref{fig:mlp}). Architecture barely mattered (0.148--0.160). The wider two-layer net memorized most completely. With $\sim\!30$k--60k weights and only 1,695 training positives, capacity is not the bottleneck; generalization is.
+\item \textbf{Learning rate.} With a fixed 60-epoch budget, a \emph{smaller} rate helped: 0.0001 raised validation AP from 0.160 to 0.190, because the network gets less far toward memorization within the budget (an implicit form of early stopping). 0.01 overfit fastest (train AP 0.99).
+\item \textbf{Regularization.} \cc{alpha=0.01} changed almost nothing, but \cc{alpha=1.0} closed most of the gap: train AP fell from 0.70 to 0.33 and validation AP rose to 0.225, the best MLP. The higher final training loss (0.27) is the L2 penalty doing its job: trading bias for less variance.
+\end{itemize}
+The MLP was far more sensitive to hyperparameters than the GBDT: its validation AP ranged from 0.148 to 0.225 across the 7 settings, vs.\ 0.234 to 0.246 for GBDT. Validation AP was still rising at the strongest $\alpha$ tried, so a larger $\alpha$ or built-in early stopping might improve it further (see Limitations).
+
+%% =====================================================================
+\section{GBDT vs.\ MLP Comparison and Discussion}
+\label{sec:disc}\secdest{sec:disc}
+
+\textbf{When to prefer which model (4f).} For this task we recommend \textbf{GBDT}. It matches the MLP on AP, trains 4--6$\times$ faster, handles missing values natively, needs no scaling, and reached near-best performance at almost any reasonable setting once early stopping was on. The MLP reached the same AP only after imputation, missing indicators, scaling, and finding a narrow regularization setting. This matches Lecture~5: tabular data with mixed, ``jagged'' columns suits the threshold rules of trees, while MLPs expect smooth, homogeneous inputs. An MLP would be worth its cost when the tabular data must be combined with text or images, when embeddings for very high-cardinality categories are needed, or as a second model in an ensemble.
+
+\textbf{Sensitivity to hyperparameters and scaling.} GBDT validation AP stayed within 0.234--0.246 across all 7 settings and is unaffected by monotone feature scaling. The MLP spanned 0.148--0.225 and depended on scaling, the learning rate, and especially $\alpha$.
+
+\textbf{Categories and missing values.} Both models used the same one-hot encoding with a \cc{"missing"} category. For numeric NaNs, XGBoost learns a default direction at each split, while the MLP needs an imputed value plus an indicator. Median imputation shrinks variance (56\% of \cc{EXT\_SOURCE\_1} becomes one value).
+
+\textbf{Bias and variance.} Both models' main problem was \emph{variance}, not bias. GBDT controlled it with a small learning rate and early stopping, so its train--validation AP gap stayed around 0.11. The MLP overfit badly (gap up to 0.85) until strong L2 regularization traded it for more bias (gap 0.11, higher training loss). Depth-2 trees were the only clearly high-bias setting.
+
+\textbf{Interpretability.} XGBoost's gain importance is built in, and it points to the external credit scores. This is association, not causation: \cc{EXT\_SOURCE\_*} are themselves scores from other models, and \cc{DAYS\_EMPLOYED}'s gain partly reflects the pensioner placeholder. The MLP has no built-in importance; model-agnostic tools (permutation importance, SHAP) could compare both, which we did not do.
+
+\textbf{Limitations.}
+\begin{itemize}
+\item \textbf{Single split, small positive count.} About 364 positives per evaluation set make AP differences under $\sim$0.03 indistinguishable from noise; repeated stratified cross-validation would give more reliable comparisons.
+\item \textbf{Search breadth.} 7 configurations per model, chosen one dimension at a time, not a full grid. The MLP's best setting was at the edge of the range tried ($\alpha=1$), so the MLP may be slightly under-tuned.
+\item \textbf{Sensitive attributes.} The models use gender (\cc{CODE\_GENDER\_F} is among the top-15 features) and age. In a real lending decision this raises fair-lending and legal concerns; we kept them only to follow the benchmark setup.
+\item \textbf{Historical, single-table data.} One lender, one time period, no bureau history; a random split does not test future applicants.
+\end{itemize}
+
+%% =====================================================================
+\section{Evaluation \& Visualization}
+\label{sec:eval}\secdest{sec:eval}
+
+\textbf{Final models (4a).} Chosen by validation AP: GBDT \textbf{G6} (lr 0.01, depth 4, $\lambda=10$, 702 trees) and MLP \textbf{M7} ((128, 64, 32), lr 0.0001, $\alpha=1$). Both were then evaluated \textbf{once} on the test set, which was held out from model fitting and hyperparameter selection.
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{llrrrrr}
+\toprule
+Model & Threshold & Accuracy & Precision & Recall & F1 & \textbf{AP} \\
+\midrule
+GBDT (XGBoost) & 0.5 & 0.919 & 0.000 & 0.000 & 0.000 & \textbf{0.210} \\
+MLP & 0.5 & 0.919 & 0.400 & 0.006 & 0.011 & \textbf{0.211} \\
+\midrule
+GBDT (XGBoost) & 0.142, tuned on validation$^\dagger$ & 0.841 & 0.227 & 0.405 & 0.291 & 0.210 \\
+MLP & 0.186, tuned on validation$^\dagger$ & 0.868 & 0.243 & 0.303 & 0.270 & 0.211 \\
+\bottomrule
+\end{tabular}
+\caption{Test-set results for the positive class (\cc{TARGET}=1). AP is computed with \cc{average\_precision\_score} on predicted probabilities and does not depend on the threshold. $^\dagger$Additional results: threshold chosen to maximize F1 on the \emph{validation} set, then applied to test. Test positive-class proportion (AP no-skill level): \textbf{0.081}.}
+\label{tab:test}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}{0.42\textwidth}
+\centering
+\includegraphics[width=\textwidth]{pr_curves.png}
+\end{minipage}\hfill
+\begin{minipage}{0.56\textwidth}
+\caption{Precision--recall curves on the test set. The dotted line is the test positive-class proportion (0.081), the precision of a random classifier. Both models lift precision about $2.6\times$ above it at AP, and their curves cross several times.}
+\label{fig:pr}
+\end{minipage}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{confusion_matrices.png}
+\caption{Test confusion matrices at threshold 0.5 (required) and at the validation-tuned thresholds. At 0.5, GBDT predicts three positives, all incorrect, and the MLP predicts five. The tuned-threshold matrices were drawn with the thresholds rounded to three decimals (0.142, 0.186), so their counts differ from the unrounded thresholds behind Table~\ref{tab:test} by at most 3 applicants.}
+\label{fig:cm}
+\end{figure}
+
+\textbf{Predictive performance.} On the primary metric the two models are \textbf{tied}: test AP 0.210 (GBDT) vs.\ 0.211 (MLP). A bootstrap over the 4,500 test rows (1,000 resamples) gives 95\% intervals of [0.181, 0.248] (GBDT) and [0.181, 0.251] (MLP), and [$-0.021$, $+0.020$] for the difference GBDT$-$MLP. The interval contains zero, so \textbf{the test set cannot tell the models apart}. Interestingly, GBDT led on validation (0.246 vs.\ 0.225) but not on test. Both validation scores are optimistic because they are the maximum over 7 tries, and validation and test each contain only about 364 positives, so AP moves by $\pm0.02$--$0.03$ from sampling alone. A better score is only evidence of a better model if it exceeds this noise.
+
+\textbf{Thresholded metrics.} At 0.5 both models reach $\approx$92\% accuracy, which is the same as predicting ``no default'' for everyone (91.9\%). With 8\% positives, almost no applicant gets a predicted probability above 0.5, so recall is $\approx$0. Accuracy is the wrong metric here. Lowering the threshold to the validation-tuned value (0.14 / 0.19) catches 40\% / 30\% of defaulters at precision $\approx$0.23, roughly three times the base rate.
+
+\textbf{Training time (4e).} All runs were on the same machine: Intel Core i7-1265U (10 cores / 12 threads), WSL2 Linux, CPU only, no GPU. The notebook was executed locally with Jupyter and then uploaded to Colab with its outputs; it was not re-run on Colab hardware. Software: Python 3.14.8, NumPy 2.5.4, pandas 3.1.1, scikit-learn 1.9.1, XGBoost 3.4.1; \cc{random\_state=42} for sampling, splits and both models. XGBoost used all threads (\cc{n\_jobs=-1}); the MLP used NumPy's multithreaded BLAS.
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Model & Preprocessing (s) & Final-model fit (s) & All 7 tuning fits (s) & Configs \\
+\midrule
+GBDT (XGBoost) & 0.10 & 33.2 & 205.8 & 7 \\
+MLP & 0.26 & 125.6 & 998.9 & 7 \\
+\bottomrule
+\end{tabular}
+\caption{Wall-clock time. Preprocessing (fit on train, transform all three splits) is reported separately from model fitting.}
+\label{tab:time}
+\end{table}
+
+The GBDT trained the final model about \textbf{4$\times$ faster} and the whole 7-configuration search about \textbf{5$\times$ faster}, even though it fit 702 trees versus the MLP's 60 epochs. Absolute times are noisy (the laptop CPU throttles; an earlier identical run took 10.1\,s vs.\ 57.3\,s), but the ratio held.
+
+%% =====================================================================
+\section{AI Tool Usage Disclosure}
+\label{sec:ai}\secdest{sec:ai}
+
+\paragraph{Tools used.} Claude Code (Anthropic), running the Claude Opus 5.5 model at the high reasoning-effort setting; OpenAI Codex, used as an independent reviewer.
+
+\paragraph{What Claude contributed.} Claude wrote the notebook code (loading, sampling, cleaning, preprocessing pipelines, both experiment loops, evaluation, bootstrap, and all figures), ran the experiments, and drafted all of this report's text and tables, including the scaling justification in Section~\ref{sec:data} and the interpretations of the results.
+
+\paragraph{What Codex contributed.} I had Codex independently review the finished work. It found rounded thresholds in the tuned confusion matrices, a wrong caption, a pre-split default-rate check, an overstated convergence claim, off-by-one tree counts, and an imprecise AP definition; Claude corrected these in the report (the notebook was not re-run).
+
+\paragraph{My own contributions.} I chose the Home Credit dataset over Bank Marketing after asking Claude for the pros and cons of each. I obtained the data (accepted the Kaggle competition rules and downloaded \cc{application\_train.csv}). I chose the data-cleaning approach, from alternatives Claude laid out with their trade-offs: turning the \cc{DAYS\_EMPLOYED} placeholder into a missing value plus a flag column, and keeping all rows and columns with model-specific missing-value handling (Lecture~2, \emph{Missing Values}). I identified the lecture material (Lecture~5 on trees vs.\ neural networks, Lecture~7 on gradient descent) that Claude used to justify scaling the MLP's features but not the trees'. After seeing that the two models tied on AP, I chose GBDT as the model to recommend. I also answered guided multiple-choice questions written by Claude, each with hints and a pointer to the relevant lecture slide; when I was unsure, Claude explained the concept (e.g.\ average precision and class imbalance) and I answered again. My answers identified why 92\% accuracy at threshold 0.5 is no better than predicting ``no default'' for everyone (Lecture~4, \emph{Why Wrong Metrics Can Be Dangerous}), that the MLP's train-vs.-validation AP gap was high variance reduced by L2 regularization (Lecture~4, \emph{Bias--Variance in Industry}), and why a learning rate of 0.3 overfits while 0.01 converges better (Lecture~7, \emph{Optimizers}). Claude wrote the final wording in Sections~\ref{sec:gbdt}--\ref{sec:disc}. I confirmed the uploaded Colab notebook's outputs match Tables~\ref{tab:test}--\ref{tab:time}.
+
+%% =====================================================================
+\section*{Colab Notebook}
+\label{sec:colab}\secdest{sec:colab}
+\noindent\leavevmode{\small\weblink{https://colab.research.google.com/drive/1xLa4ibyWDpk5Hd-YhX2hHXdqeSTUhVlQ?usp=sharing}}
+
+\end{document}

@@ -1,0 +1,7 @@
+model,accuracy,precision,recall,F1,AUC
+BernoulliNB α≈0 (no smoothing),0.799,0.849,0.775,0.81,0.881
+BernoulliNB α=10 (CV-chosen),0.793,0.848,0.765,0.804,0.881
+GaussianNB,0.788,0.832,0.775,0.802,0.868
+Linear Regression,0.821,0.856,0.814,0.834,0.874
+Ridge α=30,0.821,0.856,0.814,0.834,0.878
+Lasso α=0.01,0.821,0.842,0.833,0.837,0.876

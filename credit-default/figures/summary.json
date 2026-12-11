@@ -1,0 +1,44 @@
+{
+ "env": {
+  "platform": "Linux-6.18.54.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "processor": "12th Gen Intel(R) Core(TM) i7-1265U",
+  "cpus": 12,
+  "python": "3.14.8",
+  "numpy": "2.5.4",
+  "pandas": "3.1.1",
+  "scikit-learn": "1.9.1",
+  "xgboost": "3.4.1",
+  "seed": 42
+ },
+ "missing": {
+  "n_missing_cols": 65,
+  "n_over50": 34,
+  "pct_cells_missing": 24.749222222222222,
+  "DAYS_EMPLOYED == 365243 (sentinel, ~1000 yrs)": 5397,
+  "CODE_GENDER == \"XNA\"": 1,
+  "ORGANIZATION_TYPE == \"XNA\"": 5397,
+  "sentinel rows that are pensioners": 5396
+ },
+ "n_features_tree": 247,
+ "n_features_mlp": 307,
+ "pos_rate": 0.08073333333333334,
+ "cat_cols": 16,
+ "num_cols": 105,
+ "top_gain": {
+  "EXT_SOURCE_3": 0.2843,
+  "EXT_SOURCE_2": 0.1902,
+  "EXT_SOURCE_1": 0.0728,
+  "DAYS_EMPLOYED": 0.0381,
+  "AMT_GOODS_PRICE": 0.0365,
+  "DAYS_BIRTH": 0.0325,
+  "OWN_CAR_AGE": 0.0244,
+  "DAYS_ID_PUBLISH": 0.0213,
+  "AMT_CREDIT": 0.0211,
+  "DAYS_REGISTRATION": 0.0194,
+  "AMT_INCOME_TOTAL": 0.0142,
+  "AMT_ANNUITY": 0.0139,
+  "NAME_INCOME_TYPE_Working": 0.0109,
+  "CODE_GENDER_F": 0.0109,
+  "REGION_POPULATION_RELATIVE": 0.0107
+ }
+}

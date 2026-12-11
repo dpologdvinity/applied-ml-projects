@@ -1,0 +1,430 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{url}
+\graphicspath{{../figures/}}
+% Clickable links with pdfTeX primitives (hyperref is unavailable on the build machine).
+\newcommand{\secdest}[1]{\pdfdest name{#1} xyz\relax}
+\newcommand{\seclink}[2]{\pdfstartlink attr{/Border[0 0 0]} goto name{#1}\relax #2\pdfendlink}
+\newcommand{\textlink}[2]{\pdfstartlink attr{/Border[0 0 0]} user{/Subtype/Link/A<</S/URI/URI(#1)>>}\relax #2\pdfendlink}
+\newcommand{\weblink}[1]{\pdfstartlink attr{/Border[0 0 0]} user{/Subtype/Link/A<</S/URI/URI(#1)>>}\relax\url{#1}\pdfendlink}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+\setlength{\parskip}{4pt}
+
+
+\begin{document}
+\thispagestyle{empty}
+\begin{center}
+{\LARGE From Dirty Data to Predictive Models\par}
+\vspace{4pt}
+{\large Predicting Heart Disease from the UCI Heart Disease Dataset\par}
+\vspace{8pt}
+{\large Kaitlyn Bassford\par}
+\end{center}
+
+\begin{center}
+\textbf{Colab notebook:} \weblink{https://colab.research.google.com/drive/12sTR-FsgHqGxTx5xCWmzKNhF1sQ29Kf1?usp=sharing}
+\end{center}
+
+\subsection*{Page map}
+\begin{center}
+\begin{tabular}{|l|c|}
+\hline
+\textbf{Report section} & \textbf{Page} \\
+\hline
+\ref{sec:cleaning}. Data Cleaning \& Transformation & \seclink{sec:cleaning}{\pageref{sec:cleaning}} \\
+\ref{sec:features}. Feature Engineering & \seclink{sec:features}{\pageref{sec:features}} \\
+\ref{sec:models}. Model Implementation & \seclink{sec:models}{\pageref{sec:models}} \\
+\ref{sec:eval}. Evaluation \& Visualization & \seclink{sec:eval}{\pageref{sec:eval}} \\
+\ref{sec:discussion}. Discussion \& Interpretation & \seclink{sec:discussion}{\pageref{sec:discussion}} \\
+AI Tool Usage Disclosure & \seclink{sec:ai}{\pageref{sec:ai}} \\
+\hline
+\end{tabular}
+\end{center}
+
+%% =====================================================================
+\section*{Introduction}
+\label{sec:intro}\secdest{sec:intro}
+
+\subsection*{Problem definition}
+The task is a supervised binary classification problem: given a patient's medical attributes (age, sex, chest-pain type, resting blood pressure, cholesterol, results of an exercise stress test, and similar measurements), predict whether the patient has heart disease. Heart disease is a leading cause of death worldwide, and the gold-standard diagnosis (coronary angiography) is invasive and expensive. A model that estimates risk from routine, non-invasive measurements could help prioritize which patients need further testing. In that setting, a missed disease case (false negative) is usually more costly than a false alarm, so we report recall alongside accuracy.
+
+\subsection*{Dataset}
+We use the \textlink{https://archive.ics.uci.edu/dataset/45/heart+disease}{UCI Heart Disease dataset}, which combines records from four hospitals: the Cleveland Clinic Foundation (303 patients), the Hungarian Institute of Cardiology in Budapest (294), University Hospitals in Zurich and Basel, Switzerland (123), and the VA Medical Center in Long Beach, California (200). In total there are \textbf{920 patients} and \textbf{14 columns}: 13 features and the target \texttt{num}.
+
+The target \texttt{num} is an integer from 0 to 4, where 0 means less than 50\% narrowing of a major coronary artery (no disease) and 1--4 indicate disease. Following the assignment's framing (``whether a patient has heart disease''), we binarize it as \texttt{target} $= 1$ if \texttt{num} $> 0$. After this step, 55.3\% of patients are positive, so the classes are roughly balanced.
+
+The UCI page suggests loading the data with the \texttt{ucimlrepo} package. We ran it and found that, although its metadata describes all four hospitals, it returns only the 303 Cleveland rows. Because the Cleveland subset is nearly complete (only 6 missing values), it hides most of the data-quality problems this assignment is about. We therefore load the four original \texttt{processed.*.data} files directly from the UCI repository. We add a \texttt{site} column recording each patient's hospital. \texttt{site} is used only to analyze data quality and to stratify the train/test split; it is \textbf{never used as a model feature}, because it is not a medical attribute.
+
+The official UCI variable table lists only \texttt{ca} and \texttt{thal} as having missing values. That table describes the Cleveland subset. On all 920 rows, ten of the thirteen features have missing values, and two of them (\texttt{chol}, \texttt{trestbps}) also contain disguised missing values (impossible zeros). The lesson is that documentation should be checked against the data rather than trusted.
+
+%% =====================================================================
+\section{Data Cleaning \& Transformation}
+\label{sec:cleaning}\secdest{sec:cleaning}
+
+\subsection{Guiding rule}
+We applied one rule throughout:
+\begin{itemize}
+\item An \textbf{impossible value} (for example, a cholesterol of 0 mg/dl) is a recording error and is treated as \textbf{missing}.
+\item An \textbf{extreme but plausible value} (for example, a cholesterol of 603 mg/dl) is \textbf{retained}, because an unusual value alone does not establish a recording error.
+\end{itemize}
+The order of operations matters. Impossible zeros must become missing \emph{before} imputation; otherwise the imputer would fill only the 30 visible gaps in \texttt{chol} and leave 172 fake zeros in place.
+
+\subsection{Missing values: how many, and where}
+Table~\ref{tab:missing} shows the missing values in the raw data, counting only explicit ``?'' entries.
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{|l|r|r|}
+\hline
+\textbf{Column} & \textbf{Missing} & \textbf{\% of 920} \\
+\hline
+\texttt{ca} (number of vessels colored by fluoroscopy) & 611 & 66.4 \\
+\texttt{thal} (thallium stress test result) & 486 & 52.8 \\
+\texttt{slope} (slope of peak exercise ST segment) & 309 & 33.6 \\
+\texttt{fbs} (fasting blood sugar $>$ 120 mg/dl) & 90 & 9.8 \\
+\texttt{oldpeak} (ST depression) & 62 & 6.7 \\
+\texttt{trestbps} (resting blood pressure) & 59 & 6.4 \\
+\texttt{thalach} (maximum heart rate) & 55 & 6.0 \\
+\texttt{exang} (exercise-induced angina) & 55 & 6.0 \\
+\texttt{chol} (serum cholesterol) & 30 & 3.3 \\
+\texttt{restecg} (resting ECG) & 2 & 0.2 \\
+\hline
+\end{tabular}
+\caption{Explicit missing values (``?'') in the raw data. \texttt{age}, \texttt{sex}, \texttt{cp} and \texttt{num} are complete.}
+\label{tab:missing}
+\end{table}
+
+This table understates the problem for \texttt{chol}: 172 additional patients have a cholesterol of exactly 0, which is not survivable. Counting impossible zeros as missing, Figure~\ref{fig:missing_site} breaks missingness down by hospital.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.55\textwidth]{missing_by_site.png}
+\caption{Effective missing values by hospital (\%), where impossible zeros in \texttt{chol} and \texttt{trestbps} count as missing.}
+\label{fig:missing_site}
+\end{figure}
+
+The pattern is clearly \emph{not} random. Cleveland is almost complete. \texttt{ca} is 96--99\% missing at every other hospital. Cholesterol is 100\% unusable in Switzerland. The VA hospital is missing about 27\% of \texttt{trestbps}, \texttt{thalach}, \texttt{exang} and \texttt{oldpeak}, which the overall 6\% figure hides. Because missingness depends on the hospital, deleting incomplete rows would delete hospitals, not a random sample of patients.
+
+\subsection{Noisy and inconsistent values}
+\paragraph{Impossible zeros.} 172 patients have \texttt{chol} $= 0$ (all 123 Swiss patients and 49 VA patients) and one VA patient has \texttt{trestbps} $= 0$. We set all of these to missing.
+
+\paragraph{Negative \texttt{oldpeak}.} Twelve patients have negative ST depression (between $-2.6$ and $-0.1$). Eleven of the twelve come from Switzerland, which suggests a hospital recording convention (a signed ST change, where negative means ST elevation) rather than random typos. ST elevation is medically possible, so we kept these values.
+
+\paragraph{Duplicates.} Two pairs of rows are identical on every recorded field (one pair in the Hungarian data, one in the VA data). Keeping both copies could place the same patient in both the training and the test set, which would inflate the test score. We dropped the extra copy of each, leaving 918 patients.
+
+\paragraph{Outliers.} Using the interquartile-range rule (values below $Q_1 - 1.5\,\mathrm{IQR}$ or above $Q_3 + 1.5\,\mathrm{IQR}$), after treating zeros as missing, we found 27 outliers in \texttt{trestbps}, 23 in \texttt{chol}, 16 in \texttt{oldpeak}, 2 in \texttt{thalach} and none in \texttt{age}. All ranges are clinically possible: resting blood pressure 80--200 mm Hg, cholesterol 85--603 mg/dl, maximum heart rate 60--202 bpm. Since an unusual value alone does not establish a recording error, we retained them. Their influence is reduced later by the log transform (for \texttt{chol} and \texttt{trestbps}) and by quantile binning (for Naive Bayes). Standardization does \emph{not} reduce outlier influence: it is a linear rescaling, so outliers remain just as far from the rest of the data.
+
+\paragraph{Inconsistent types.} All categorical codes are valid at all four hospitals (for example, \texttt{thal} is always 3, 6 or 7 and \texttt{cp} is always 1--4), but they are stored as floating-point numbers. A model would read \texttt{thal} $= 7$ as ``more'' than \texttt{thal} $= 3$, even though these are labels (normal, fixed defect, reversible defect). We converted \texttt{cp}, \texttt{restecg}, \texttt{slope} and \texttt{thal} into named categories.
+
+\subsection{Handling missing values: drop, flag, or impute}
+\paragraph{Why not drop incomplete rows?} If we drop every row with any missing value, only 299 of 920 patients remain, and 297 of them are from Cleveland (one Hungarian, one VA). Three of the four hospitals would effectively disappear, and the model would only describe Cleveland patients. Even after removing the \texttt{ca} column first, only 371 rows would remain. We therefore dropped rows only for the duplicates and handled missing values column by column.
+
+\paragraph{Dropping a column.} \texttt{ca} is 66\% missing overall and about 99\% missing outside Cleveland. Imputing it would mean inventing roughly 600 values, and the column carries almost no real information outside one hospital, so we dropped it.
+
+\paragraph{Flagging.} For \texttt{chol} (202 missing after converting zeros; 201 after removing duplicates) we added a 0/1 column \texttt{chol\_missing}, created before imputation, so a model can tell real values from filled ones. For \texttt{thal} (53\% missing) and \texttt{slope} (34\% missing) we added an explicit \texttt{"missing"} category. Filling them with the most frequent value would hide the fact that the test was not recorded, which varies by hospital and may itself be informative.
+
+\paragraph{Imputation.} Most remaining gaps are small (about 6\% for \texttt{trestbps}, \texttt{thalach}, \texttt{oldpeak} and \texttt{exang}; 10\% for \texttt{fbs}); \texttt{chol} (22\%) is imputed together with its \texttt{chol\_missing} flag. Continuous features (\texttt{trestbps}, \texttt{chol}, \texttt{thalach}, \texttt{oldpeak}) are filled with the \textbf{median}, which is robust to skew and outliers. Binary or categorical features (\texttt{fbs}, \texttt{exang}, \texttt{restecg}) are filled with the \textbf{most frequent value}, since a median of a category is meaningless.
+
+\paragraph{Split first, then impute.} A median is a statistic computed from the data. If we computed it on all patients, the test patients' values would influence the values filled into the training data. This is \emph{data leakage}, and it makes test scores look better than they should. We therefore split the data before imputing: 80\% training (734 patients) and 20\% test (184 patients), stratified on the combination of target and hospital so both sets have the same disease rate (55.3\% and 55.4\%) and the same hospital mix. The imputers learn their values from the training set only: medians of 130 mm Hg (\texttt{trestbps}), 241 mg/dl (\texttt{chol}), 140 bpm (\texttt{thalach}) and 0.6 (\texttt{oldpeak}), and a most frequent value of 0 for \texttt{fbs}, \texttt{exang} and \texttt{restecg}. These values then fill both sets. The same split is used for every model in this report.
+
+\subsection{Before and after}
+Table~\ref{tab:beforeafter} shows six real training patients from three hospitals before and after cleaning.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{|l|c|c|c|c|c|c|c|}
+\hline
+ & \multicolumn{3}{c|}{\textbf{Raw}} & \multicolumn{4}{c|}{\textbf{Cleaned}} \\
+\hline
+\textbf{Hospital} & \texttt{chol} & \texttt{thal} & \texttt{slope} & \texttt{chol} & \texttt{chol\_missing} & \texttt{thal} & \texttt{slope} \\
+\hline
+Switzerland & 0 & ? & 3 & 241 & 1 & missing & downsloping \\
+Switzerland & 0 & 3 & ? & 241 & 1 & normal & missing \\
+VA & 0 & ? & 2 & 241 & 1 & missing & flat \\
+VA & 0 & ? & 2 & 241 & 1 & missing & flat \\
+Hungary & ? & 3 & ? & 241 & 1 & normal & missing \\
+Hungary & ? & ? & 2 & 241 & 1 & missing & flat \\
+\hline
+\end{tabular}
+\caption{Six training patients before and after cleaning. Impossible zeros and ``?'' both become the training median (241) with \texttt{chol\_missing} $=1$; numeric codes become named categories; missing \texttt{thal}/\texttt{slope} become the \texttt{"missing"} category.}
+\label{tab:beforeafter}
+\end{table}
+
+Figure~\ref{fig:chol} shows cholesterol for the same 734 training patients before and after cleaning. In the raw data, 136 of them have a cholesterol of 0 and 21 have no value at all; all 157 were median-imputed. The fake spike at 0 disappears, but median imputation creates a new spike at 241 mg/dl. This is the known cost of median imputation (it shrinks the variance of the feature), and it is the reason we keep \texttt{chol\_missing}.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.8\textwidth]{chol_before_after.png}
+\caption{Cholesterol for the same 734 training patients: raw (left; the 21 missing values are not shown) and after converting zeros to missing and median imputation (right).}
+\label{fig:chol}
+\end{figure}
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{|p{3.6cm}|p{3.2cm}|X|}
+\hline
+\textbf{Issue} & \textbf{Decision} & \textbf{Reason} \\
+\hline
+\texttt{ca}: 66\% missing, 99\% outside Cleveland & Drop column & Imputing would invent about 600 values. \\
+\hline
+Rows with any gap & Do not drop & Only 299 of 920 rows would remain, 297 of them from Cleveland. \\
+\hline
+\texttt{chol}: 30 ``?'' + 172 zeros & Zeros to missing; flag \texttt{chol\_missing}; median & Too many to fill silently; the flag keeps the information that the value was missing. \\
+\hline
+\texttt{thal} (53\%), \texttt{slope} (34\%) & \texttt{"missing"} category & Missingness varies by hospital and may be informative. \\
+\hline
+\texttt{trestbps}, \texttt{thalach}, \texttt{oldpeak} & Median & Few gaps; robust to skew and outliers. \\
+\hline
+\texttt{fbs}, \texttt{exang}, \texttt{restecg} & Most frequent value & Binary or categorical. \\
+\hline
+2 duplicate rows & Drop extra copy & Avoid the same patient in both train and test. \\
+\hline
+Outliers, negative \texttt{oldpeak} & Keep & Clinically plausible; an unusual value alone is not evidence of an error. \\
+\hline
+Numeric category codes & Named categories & Codes are labels, not quantities. \\
+\hline
+Imputation timing & After the split, fitted on train & Prevents leakage into the test set. \\
+\hline
+\end{tabularx}
+\caption{Cleaning decisions and their justification.}
+\label{tab:cleaning}
+\end{table}
+
+%% =====================================================================
+\newpage
+\section{Feature Engineering}
+\label{sec:features}\secdest{sec:features}
+
+All transformations in this section that learn anything from the data (encoders, scaler, bin edges) are fitted on the training set only and then applied unchanged to the test set, for the same leakage reason as the imputers.
+
+\subsection{Log transformation}
+Cholesterol and resting blood pressure are right-skewed: most patients sit in the middle and a few have very large values. Taking the logarithm compresses large values much more than small ones (it turns ratios into differences), which pulls in the long right tail. This reduces the influence of extreme values on the linear models and makes the distributions closer to the bell shape that Gaussian Naive Bayes assumes.
+
+We log-transformed \texttt{chol} and \texttt{trestbps}, whose values are all positive after cleaning. On the training data (after imputation), the skewness of \texttt{chol} fell from 1.55 to $-0.01$ and that of \texttt{trestbps} from 0.75 to 0.29 (Figure~\ref{fig:log}). We did \emph{not} transform \texttt{oldpeak}, even though it is also skewed, because it contains zeros and negative values, for which the logarithm is undefined ($\log 0 = -\infty$); transforming it would create new missing values immediately after we removed them.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{log_transform.png}
+\caption{Training-set distributions of \texttt{chol} and \texttt{trestbps} before (left) and after (right) the log transform.}
+\label{fig:log}
+\end{figure}
+
+\subsection{New features}
+Each new feature uses only the patient's own row, so it involves no statistics from other patients.
+
+\paragraph{\texttt{hr\_pct\_pred} $=$ \texttt{thalach} $/ (220 - \texttt{age})$.} This is the share of the age-predicted maximum heart rate that the patient reached in the exercise test. Raw maximum heart rate mixes two effects: older patients have a lower maximum anyway. Dividing by $220 - \text{age}$ removes the age effect. Failing to reach a high share (chronotropic incompetence) is a known warning sign for heart disease. In the training data, patients without disease reached on average 87.6\% of their predicted maximum, while patients with disease reached 79.2\% (Figure~\ref{fig:hr}).
+
+\paragraph{\texttt{high\_bp} $=$ \texttt{trestbps} $\geq 140$.} This is the clinical threshold for stage-2 hypertension. A linear model can only fit a straight-line relationship with blood pressure; this flag lets it add a step at the medical threshold. In the training data, 29.3\% of patients without disease and 38.7\% of patients with disease are above it.
+
+\paragraph{Rejected: \texttt{high\_chol} $=$ \texttt{chol} $\geq 240$.} The clinical high-cholesterol threshold seemed like a natural third feature. However, all 157 training patients with imputed cholesterol received the median of 241, which is above the threshold, so all 157 of 157 would be flagged as having high cholesterol. The feature would mostly encode ``cholesterol was missing'', which \texttt{chol\_missing} already captures, so we rejected it.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.65\textwidth]{new_feature_hr_pct_pred.png}
+\caption{Raw maximum heart rate (left) and the new feature \texttt{hr\_pct\_pred} (right) by diagnosis, training set.}
+\label{fig:hr}
+\end{figure}
+
+\subsection{Encoding categorical variables}
+The four categorical features \texttt{cp} (chest-pain type), \texttt{restecg}, \texttt{slope} and \texttt{thal} are one-hot encoded: each category becomes its own 0/1 column. With 4 chest-pain types, 3 ECG results, 4 slope values (including \texttt{"missing"}) and 4 thallium results (including \texttt{"missing"}), the full encoding has \textbf{15 columns}. The encoder learns its categories from the training set; a category that appears only in the test set would be encoded as all zeros rather than causing an error.
+
+We use two versions of this encoding:
+\begin{itemize}
+\item \textbf{Naive Bayes} uses all 15 columns, because it needs a 0/1 column for every category.
+\item \textbf{Linear models} use 11 columns, dropping one reference category per feature (asymptomatic chest pain, left ventricular hypertrophy, downsloping, fixed defect). With every category present, the one-hot columns of a feature always sum to 1, which duplicates the model's intercept. This is the \emph{dummy-variable trap}: Linear Regression's coefficients would have no unique solution and could not be interpreted.
+\end{itemize}
+The binary features \texttt{sex}, \texttt{fbs} and \texttt{exang} are already 0/1 and need no encoding.
+
+\subsection{Standardization (linear models)}
+The numeric features are on very different scales (age around 50, cholesterol around 240, \texttt{oldpeak} around 1). Ridge and Lasso penalize the size of the coefficients, so without scaling the penalty would affect features unevenly purely because of their units. We standardized the six numeric features used by the linear models (\texttt{age}, \texttt{log\_chol}, \texttt{log\_trestbps}, \texttt{thalach}, \texttt{oldpeak}, \texttt{hr\_pct\_pred}) to mean 0 and standard deviation 1 on the training set. The 0/1 columns are left unscaled so their coefficients keep a direct meaning (``having this property''). The final linear-model matrix has \textbf{22 features}: 6 standardized numeric features, 5 binary features (\texttt{sex}, \texttt{fbs}, \texttt{exang}, \texttt{chol\_missing}, \texttt{high\_bp}) and 11 one-hot columns.
+
+\subsection{Binary features for Bernoulli Naive Bayes}
+Bernoulli Naive Bayes models each feature as present or absent, so continuous features must first be turned into 0/1 columns. We cut each of the six numeric features (\texttt{age}, \texttt{chol}, \texttt{trestbps}, \texttt{thalach}, \texttt{oldpeak}, \texttt{hr\_pct\_pred}) into 4 \textbf{quantile bins}, whose edges are the training-set quartiles so that each bin holds about a quarter of the training patients, and then one-hot encoded the bin. For example, the \texttt{trestbps} bins are split at 120, 130 and 140 mm Hg. Binning also limits outliers: a cholesterol of 603 simply falls into the top bin. The log transform is not needed here, because quantile bins depend only on the order of the values, which the logarithm does not change. The final Naive Bayes matrix has \textbf{44 binary features}: 24 bin columns, the same 5 binary features, and the full 15 one-hot columns.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{|p{3cm}|p{3.4cm}|p{2.6cm}|X|}
+\hline
+\textbf{Step} & \textbf{Features} & \textbf{Used by} & \textbf{Reason} \\
+\hline
+Log transform & \texttt{chol}, \texttt{trestbps} & Linear models & Right-skewed; reduces outlier influence. \texttt{oldpeak} excluded (values $\leq 0$). \\
+\hline
+New features & \texttt{hr\_pct\_pred}, \texttt{high\_bp} & Both & Age-adjusted heart-rate response; clinical hypertension threshold. \\
+\hline
+One-hot encoding & \texttt{cp}, \texttt{restecg}, \texttt{slope}, \texttt{thal} & Both (drop-first for linear) & Categories are labels; avoid the dummy-variable trap. \\
+\hline
+Standardization & 6 numeric features & Linear models & Equal footing for the Ridge/Lasso penalty. \\
+\hline
+Quantile binning & 6 numeric features & Naive Bayes & BernoulliNB needs binary inputs; bins cap outliers. \\
+\hline
+Excluded & \texttt{site} & None & Not a medical attribute. \\
+\hline
+\end{tabularx}
+\caption{Feature engineering summary. Final matrices: 22 features for the linear models, 44 binary features for Naive Bayes.}
+\label{tab:features}
+\end{table}
+
+%% =====================================================================
+\section{Model Implementation}
+\label{sec:models}\secdest{sec:models}
+
+\paragraph{Setup for a fair comparison.} Every model is trained on the same 734 training patients and tested on the same 184 held-out patients from the stratified split in Section~\ref{sec:cleaning}. Hyperparameters (the smoothing $\alpha$ for Naive Bayes, the penalty $\alpha$ for Ridge and Lasso) are chosen by 5-fold stratified cross-validation on the training set only; the test set is used exactly once, for the final numbers in Section~\ref{sec:eval}. One caveat: the imputer, scaler and bin edges were fitted on the whole training set before cross-validation, so CV scores are slightly optimistic. They are used only to rank hyperparameter values, not as final results.
+
+\subsection{Naive Bayes with Laplace smoothing}
+Because the assignment asks for add-$\alpha$ smoothing, the main Naive Bayes model is \texttt{BernoulliNB} on the 44 binary features. For each feature $j$ and class $c$ it estimates
+\[
+P(x_j = 1 \mid c) = \frac{N_{jc} + \alpha}{N_c + 2\alpha},
+\]
+where $N_{jc}$ is the number of training patients of class $c$ with $x_j = 1$ and $N_c$ the class size. Without smoothing ($\alpha = 0$), a feature that is never (or always) 1 in a class gets probability exactly 0, and one such value in a test patient zeroes out that class regardless of every other feature. We tried $\alpha \in \{10^{-10}, 0.01, 0.1, 1, 10\}$, where $10^{-10}$ stands for ``no smoothing'' (scikit-learn otherwise silently raises tiny $\alpha$ values). As a reference we also trained \texttt{GaussianNB} on the linear-model feature matrix; it has no Laplace $\alpha$ (its only smoothing is a tiny variance floor).
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{|r|c|c|c|c|c|c|}
+\hline
+$\alpha$ & zero-count pairs & CV acc. & CV log-loss & test acc. & test log-loss & test $p$ near 0/1 \\
+\hline
+$10^{-10}$ & 0 & 0.808 & 0.698 & 0.799 & 0.772 & 34 \\
+0.01 & 0 & 0.808 & 0.698 & 0.799 & 0.772 & 34 \\
+0.1 & 0 & 0.808 & 0.697 & 0.793 & 0.772 & 34 \\
+1 & 0 & 0.808 & 0.690 & 0.793 & 0.766 & 31 \\
+10 & 0 & 0.808 & 0.633 & 0.793 & 0.715 & 20 \\
+\hline
+\end{tabular}
+\caption{BernoulliNB on the full training set. ``Zero-count pairs'' counts (feature, class) combinations never or always equal to 1 in training. ``Test $p$ near 0/1'' counts test patients with $|p - 0.5| > 0.4999$.}
+\label{tab:nb}
+\end{table}
+
+All five values give identical CV accuracy (0.808), so accuracy cannot choose $\alpha$. We broke the tie with CV log-loss, which measures the quality of the predicted probabilities; it selected $\alpha = 10$. Table~\ref{tab:nb} explains why $\alpha$ matters so little here: with 734 patients and quartile bins, \emph{no} feature has a zero count in either class, so there is nothing for smoothing to repair. The smallest estimated $P(x_j = 1 \mid c)$ is 0.0061 without smoothing and 0.0091 with $\alpha = 1$. The effect of smoothing on small training sets is studied in Section~\ref{sec:smoothing}.
+
+\subsection{Linear Regression, Ridge and Lasso as classifiers}
+Linear Regression is fitted to the 0/1 target on the 22 features (6 standardized numeric, 16 binary), and a prediction $\geq 0.5$ is classified as disease. Its outputs are not probabilities: 31 of the 184 test predictions fall outside $[0, 1]$ (range $-0.21$ to $1.17$). Ridge (L2) and Lasso (L1) add a penalty on coefficient size. Cross-validation chose Ridge $\alpha = 30$ (CV accuracy 0.822 vs.\ 0.807 for plain Linear Regression) and Lasso $\alpha = 0.01$ (0.819). Lasso set 10 of the 22 coefficients exactly to zero: \texttt{log\_trestbps}, \texttt{hr\_pct\_pred}, \texttt{fbs}, \texttt{high\_bp}, \texttt{cp\_typical\_angina}, both \texttt{restecg} indicators, \texttt{slope\_missing}, \texttt{slope\_upsloping} and \texttt{thal\_missing}. Our engineered \texttt{hr\_pct\_pred} was dropped because it is strongly correlated with \texttt{thalach}, which Lasso kept; with two near-duplicate features, L1 keeps one. Ridge shrinks the large category coefficients toward 0. The largest effects in all three models: atypical or non-anginal chest pain (vs.\ asymptomatic) and a normal thallium test lower the score; male sex, exercise-induced angina and a flat ST slope raise it (coefficient plot in the notebook).
+
+
+
+%% =====================================================================
+\section{Evaluation \& Visualization}
+\label{sec:eval}\secdest{sec:eval}
+
+\begin{table}[!htbp]
+\centering
+\begin{tabular}{|l|c|c|c|c|c|}
+\hline
+Model & Accuracy & Precision & Recall & F1 & AUC \\
+\hline
+BernoulliNB, $\alpha \approx 0$ (no smoothing) & 0.799 & 0.849 & 0.775 & 0.810 & 0.881 \\
+BernoulliNB, $\alpha = 10$ (CV-chosen) & 0.793 & 0.848 & 0.765 & 0.804 & 0.881 \\
+GaussianNB & 0.788 & 0.832 & 0.775 & 0.802 & 0.868 \\
+Linear Regression & 0.821 & 0.856 & 0.814 & 0.834 & 0.874 \\
+Ridge, $\alpha = 30$ & 0.821 & 0.856 & 0.814 & 0.834 & 0.878 \\
+Lasso, $\alpha = 0.01$ & 0.821 & 0.842 & 0.833 & 0.837 & 0.876 \\
+\hline
+\end{tabular}
+\caption{Test-set results (184 patients, 102 with disease). Disease is the positive class; threshold 0.5. AUC uses the continuous score (probability or regression output).}
+\label{tab:results}
+\end{table}
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{confusion_matrices.png}
+\caption{Confusion matrices on the test set (rows: actual, columns: predicted).}
+\label{fig:cm}
+\end{figure}
+
+\paragraph{Results.} The three linear models reach the highest accuracy (0.821) and F1; Lasso has the best recall (0.833: it misses 17 of 102 sick patients, against 19 for Linear Regression and Ridge). The BernoulliNB models are about 2--3 points lower in accuracy but have the highest AUC (0.881), meaning they \emph{rank} patients by risk slightly better; their weaker accuracy comes from the 0.5 threshold, not from poor ranking. Precision is higher than recall for every model: when a model says ``disease'' it is usually right, but every model misses some sick patients. The differences are small relative to the test-set noise: with 184 patients, the standard error of an accuracy near 0.82 is about $\sqrt{0.82 \cdot 0.18/184} \approx 0.028$, so all six models are statistically close.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{smoothing_effect.png}
+\caption{Left: BernoulliNB accuracy and log-loss as $\alpha$ grows (full training set). Right: predicted probabilities with no smoothing and with $\alpha = 10$.}
+\label{fig:smooth}
+\end{figure}
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=0.9\textwidth]{roc_curves.png}
+\caption{ROC curves on the test set. All models are far above the diagonal (random guessing) and close to each other.}
+\label{fig:roc}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}\centering
+\includegraphics[width=0.9\textwidth]{smoothing_small_sample.png}
+\caption{Test accuracy of BernoulliNB trained on 40 patients, 30 repeats: no smoothing vs.\ Laplace smoothing ($\alpha = 1$).}
+\label{fig:smallsmooth}
+\end{minipage}
+\end{figure}
+
+\subsection{Smoothing vs.\ no smoothing}
+\label{sec:smoothing}\secdest{sec:smoothing}
+On the full training set (Figure~\ref{fig:smooth}, left) smoothing barely changes accuracy (0.799 vs.\ 0.793), but it steadily improves log-loss (0.772 at $\alpha \approx 0$ to 0.715 at $\alpha = 10$) and reduces the number of near-certain predictions (34 to 20). Smoothing pulls every estimated probability slightly toward 0.5, which makes the model less overconfident; here that costs one or two borderline test patients but gives better-calibrated probabilities.
+
+To see the case smoothing is designed for, we trained BernoulliNB on 30 random subsets of only 40 training patients (same test set). With so few patients, on average 5.9 (feature, class) pairs have zero counts. Without smoothing, an average of 60.8 of the 184 test patients receive a probability of \emph{exactly} 0 or 1, log-loss explodes to 3.39 and accuracy drops to 0.751. With $\alpha = 1$ no probability is ever exactly 0 or 1, log-loss is 0.88 and accuracy is 0.779; $\alpha = 1$ beats no smoothing in 28 of 30 repeats (Figure~\ref{fig:smallsmooth}). The conclusion: smoothing is insurance against unseen feature values. It matters most when data are scarce or features are many, and costs almost nothing when data are plentiful.
+
+
+
+%% =====================================================================
+\section{Discussion \& Interpretation}
+\label{sec:discussion}\secdest{sec:discussion}
+
+\paragraph{Interpretation.} Both families reach about 80\% accuracy and AUC near 0.88 on patients from four hospitals. The linear models classify slightly better at the 0.5 threshold; Naive Bayes ranks slightly better. The strongest signals agree with clinical knowledge: chest-pain type (asymptomatic chest pain is, counter-intuitively, the highest-risk group in this dataset), exercise-induced angina, ST depression (\texttt{oldpeak}) and a flat ST slope, sex, and the thallium stress test. Regularization helped only a little (Ridge CV accuracy 0.822 vs.\ 0.807), which is expected with 734 patients and only 22 features: plain Linear Regression was not badly overfitting.
+
+
+\subsection{Interpretation of Key Decisions and Results}
+\label{sec:own}\secdest{sec:own}
+
+\paragraph{Why not drop incomplete rows?} Deleting every row with a missing value would leave only 299 of the 920 patients, 297 of them from Cleveland, so the model would be trained almost entirely on Cleveland's data. Any inaccuracies in Cleveland's records, differences in how Cleveland measured things compared with the other hospitals, or measurements that only some hospitals took would then shape the whole model. The model would be biased toward Cleveland and might not generalize to patients from other hospitals.
+
+\paragraph{Cholesterol = 0.} This is a recording error: a living person cannot have a cholesterol of 0. All 123 Switzerland patients have 0, so Switzerland most likely did not record cholesterol and 0 was used as a placeholder.
+
+\paragraph{Hospital as a feature?} No. The hospital is not a medical attribute. There may be a reason why so many Switzerland patients had the disease, for example that the hospital specialized in heart disease, and the data cannot capture that. Including the hospital would make the model more likely to predict heart disease simply because a patient went to the Switzerland hospital, and less likely for the Hungary hospital. The hospital does not cause heart disease; the different rates reflect which patients ended up there. The data also come from only four hospitals, so such a feature would not work for patients from any other hospital.
+
+\paragraph{Fitting on training data only.} Imputation and scaling must be fitted on the training data only. If the median or mean were computed on all 920 patients, information from the test patients would leak into training, and the test score would no longer be a fair estimate of performance on new patients.
+
+\paragraph{Features worth adding.} Family history of heart disease, type 2 diabetes, and tobacco use (smoking or vaping damages the lining of blood vessels and increases clot risk) would add information that the current data cannot provide. UCI's original 76-attribute files do contain smoking, diabetes history and family history, but the processed 14-column files used here do not, so this is realistic future work. Sex, another known risk factor, is already a feature and has one of the largest coefficients ($+0.20$).
+
+\paragraph{What Lasso's zeros mean.} Lasso zeroes out weak features: its L1 penalty forces the coefficients of less useful features to exactly 0, so it performs feature selection during training. Here, a zero means the feature adds little once the others are known; for example, \texttt{hr\_pct\_pred} is mostly a copy of \texttt{thalach}, which Lasso kept, and both blood-pressure features were dropped.
+
+\paragraph{Linear Regression outside $[0,1]$.} A probability has to lie between 0 and 1. A score of 1.17 or $-0.21$ does not say how likely a patient is to have the disease, and two patients' risks cannot be compared that way. Linear Regression is not a probability model; Logistic Regression or Naive Bayes, which always output values between 0 and 1, would be the proper choice.
+
+\paragraph{Which error is worse, and which model?} A false negative is much worse than a false positive. A patient whose heart disease is missed keeps living as before without treatment and could die. A false positive does much less harm: a healthy patient just gets an extra test. Lasso is therefore the preferred model, because it has the fewest false negatives (17 of 102 sick patients missed).
+
+\paragraph{What smoothing does.} Smoothing adds a small count to every feature, so that a single feature with a zero count cannot make the entire prediction 0.
+
+\paragraph{Why a 0\% or 100\% prediction is dangerous.} Without smoothing, the model trained on 40 patients is overfitted to them: it treats any feature value it never saw in those 40 patients as impossible. On real patients, or a patient with a different pattern of values, it will not be 100\% accurate. A model trusted as 100\% certain will be believed even when it is wrong, for example when it rates a sick patient at 0\% and the patient is sent home.
+
+\paragraph{Biggest weakness.} Hospital bias is the biggest weakness. \texttt{chol\_missing} mostly tells the model that the patient came from Switzerland or VA. It only helps on this data because those hospitals had more patients with disease, not because missing cholesterol says anything about the heart. The model therefore partly learns which hospital a patient came from rather than whether the patient has heart disease.
+
+\subsection{Limitations}
+\label{sec:limits}\secdest{sec:limits}
+\begin{itemize}
+\item \textbf{Hospital confounding} (see Section~\ref{sec:own}). \texttt{chol\_missing} has one of the largest coefficients (+0.19); the \texttt{"missing"} categories of \texttt{thal} and \texttt{slope} carry the same risk. A model deployed at a new hospital with different record-keeping could perform worse.
+\item \textbf{Naive Bayes assumes independent features.} Several features are clearly dependent (e.g.\ \texttt{thalach} and \texttt{hr\_pct\_pred}; the bins of one variable are mutually exclusive), so Naive Bayes double-counts some evidence, which also explains its overconfident probabilities.
+\item \textbf{Small test set, single split.} 184 test patients give a standard error of about 2.8 accuracy points, larger than most gaps between models. Repeated cross-validation would give more reliable comparisons.
+\item \textbf{Imputation.} 157 training patients share one imputed cholesterol value, which shrinks its variance; the dropped \texttt{ca} column is one of the strongest predictors in the Cleveland-only literature, which we sacrificed to keep all four hospitals.
+\item \textbf{Fixed threshold.} The 0.5 threshold treats both errors as equally bad; since false negatives are worse (Section~\ref{sec:own}), a lower threshold would trade precision for recall.
+\end{itemize}
+
+%% =====================================================================
+\section*{AI Tool Usage Disclosure}
+\label{sec:ai}\secdest{sec:ai}
+
+\paragraph{Tools used.} Claude Code (Anthropic), running the Claude Opus and Claude Sonnet models, and OpenAI Codex, used as an independent reviewer.
+
+\paragraph{What Claude contributed.} Claude profiled the raw data (missing values by hospital, impossible zeros, duplicates, outliers and category codes), proposed the cleaning and feature-engineering plan, and wrote nearly all of the notebook code and the markdown explanations beside each cell. It also generated the figures and drafted this report.
+
+\paragraph{What Codex contributed.} Codex independently reviewed Step 1 and found four issues: the cholesterol histogram compared different groups of patients (all 920 raw rows against the 734 training rows); one count was hard-coded and did not match the plotted data; the notebook incorrectly claimed that standardization reduces the influence of outliers; and the wording that outliers ``are real patients'' was more certain than the evidence allowed. All four were fixed before this report was written.
+
+\paragraph{My own contributions.} I chose the heart disease dataset, chose to use all four hospitals rather than only Cleveland, and chose a LaTeX report. I decided which features to log-transform (\texttt{chol} and \texttt{trestbps}, excluding \texttt{oldpeak} because it has values $\leq 0$) and wrote that justification. I set up the structure of Step 2, pointed out that the notebook did not clearly explain what happened to the cholesterol zeros (a clarification was added), reviewed the outputs, and ran a second-model review with Codex. The interpretations in Section~\ref{sec:own} are my own answers, written in response to guiding questions and hints from Claude; Claude corrected wording and terminology (for example, ``overfitted'' to ``biased toward Cleveland''), rewrote them in the report's impersonal voice, and added the factual notes on the original UCI attributes and the \texttt{sex} coefficient.
+
+\end{document}

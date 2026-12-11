@@ -1,0 +1,23 @@
+# Data downloaded by the notebooks (never committed; see each README).
+heart-disease/data/
+tiny-shakespeare-transformer/data/
+tiny-shakespeare-transformer/artifacts/*.pt
+tiny-shakespeare-transformer/hw3_outputs.zip
+# Generated Kaggle copies (kaggle/push.py rebuilds them).
+kaggle/build/
+# LaTeX build files.
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+# Python
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+.env
+.env.*
+!.env.example
+docs/agents/STEPS-FOR-OWNER.md
+.ruff_cache/

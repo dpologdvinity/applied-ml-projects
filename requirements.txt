@@ -1,0 +1,11 @@
+# Minimum versions are the ones the reports record; newer releases should work.
+numpy>=2.4
+pandas>=2.2
+scikit-learn>=1.6
+xgboost>=3.0
+matplotlib>=3.10
+seaborn>=0.13
+ucimlrepo>=0.0.7
+torch>=2.5
+tokenizers>=0.21
+jupyterlab>=4.3

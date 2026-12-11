@@ -1,0 +1,216 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.8in,top=0.75in,bottom=0.75in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{refcount}
+\usepackage{placeins}
+% page range that collapses to a single page when both labels are on the same page
+\newcommand{\pagerange}[2]{\ifnum\getpagerefnumber{#1}=\getpagerefnumber{#2}\seclink{#1}{\getpagerefnumber{#1}}\else\seclink{#1}{\getpagerefnumber{#1}}--\seclink{#2}{\getpagerefnumber{#2}}\fi}
+\graphicspath{{../figures/}}
+% Clickable links with pdfTeX primitives (hyperref is unavailable on the build machine).
+\newcommand{\secdest}[1]{\pdfdest name{#1} xyz\relax}
+\newcommand{\seclink}[2]{\pdfstartlink attr{/Border[0 0 0]} goto name{#1}\relax #2\pdfendlink}
+\newcommand{\textlink}[2]{\pdfstartlink attr{/Border[0 0 0]} user{/Subtype/Link/A<</S/URI/URI(#1)>>}\relax #2\pdfendlink}
+\newcommand{\weblink}[1]{\pdfstartlink attr{/Border[0 0 0]} user{/Subtype/Link/A<</S/URI/URI(#1)>>}\relax\url{#1}\pdfendlink}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+\setlength{\parskip}{2pt}
+\usepackage{enumitem}
+\setlist{itemsep=1pt,topsep=2pt}
+\newcommand{\cc}[1]{\texttt{#1}}
+\setlength{\emergencystretch}{3em}
+\pagestyle{plain}
+\newcommand{\TBD}[1]{\textbf{??#1??}}
+
+\begin{document}
+\begin{center}
+{\LARGE Transformer is All You Need\par}
+\vspace{4pt}
+{\large A Tiny Decoder-Only Transformer on Tiny Shakespeare\par}
+\vspace{8pt}
+{\large Kaitlyn Bassford\par}
+\end{center}
+\thispagestyle{plain}
+
+\subsection*{Page map}
+\begin{center}\small
+\begin{tabular}{|l|l|c|}
+\hline
+\textbf{Step} & \textbf{Report section} & \textbf{Page} \\
+\hline
+-- & \seclink{sec:intro}{1 Introduction} & \seclink{sec:intro}{\pageref{sec:intro}} \\
+1 Data Preparation & \seclink{sec:data}{2.1 Data preparation} & \seclink{sec:data}{\pageref{sec:data}} \\
+2 Implement and Train a Tiny Transformer & \seclink{sec:model}{2.2 Model}, \seclink{sec:train}{2.3 Training setup}, \seclink{sec:checks}{2.4 Correctness checks} & \pagerange{sec:model}{sec:checks} \\
+3 Visualization \& Interpretation & \seclink{sec:results}{3 Results} (\seclink{sec:curves}{3.1 curves}, \seclink{sec:ppl}{3.2 PPL}, \seclink{sec:attn}{3.3 attention}) & \pagerange{sec:results}{sec:resultsend} \\
+4 Discussion \& Reflection & \seclink{sec:disc}{4 Discussion} & \pagerange{sec:disc}{sec:discend} \\
+AI disclosure & \seclink{sec:ai}{5 AI Tool Disclosure} & \pagerange{sec:ai}{sec:aiend} \\
+-- & \seclink{sec:colab}{Colab Notebook} & \seclink{sec:colab}{\pageref{sec:colab}} \\
+\hline
+\end{tabular}
+\end{center}
+
+%% =====================================================================
+\section{Introduction}
+\label{sec:intro}\secdest{sec:intro}
+\textbf{Goal.} Implement and train a small decoder-only Transformer for next-token prediction, written from tensor operations in PyTorch, then use its loss curves and attention maps to explain how it learns. We compare a 1-block baseline with one controlled change (2 blocks), keeping everything else fixed.
+
+\textbf{Dataset.} Tiny Shakespeare, \cc{input.txt} from Andrej Karpathy's char-rnn repository (\weblink{https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt}), downloaded on 2026-12-01: 1{,}115{,}394 characters of plays, with speaker names on their own lines (e.g.\ ``\cc{ISABELLA:}''). The notebook downloads the file and checks its SHA-256 (\cc{86c4e6aa\ldots65ed}) against that copy, so every experiment uses the same text. All scores are on a validation split; there is no test set, so they are not unbiased estimates of performance on new text.
+
+\textbf{Report outline.} Section~\ref{sec:methods} describes the split, tokenizer, windows, model, training setup and correctness checks; Section~\ref{sec:results} gives the loss curves, perplexity and attention heatmaps; Section~\ref{sec:disc} compares the two configurations and discusses what the evidence shows.
+
+%% =====================================================================
+\section{Methods}
+\label{sec:methods}\secdest{sec:methods}
+
+\subsection{Data preparation}
+\label{sec:data}\secdest{sec:data}
+\textbf{Split.} The raw text is split by position before anything else: the first 80\% of characters (892{,}315) for training and the last 20\% (223{,}079) for validation. The cut falls mid-line (``\ldots Be that $|$ you are,''), which is allowed for a positional split. The tokenizer and the windows are built only after this split.
+
+\textbf{Tokenizer.} Byte-pair encoding (BPE) from the Hugging Face \cc{tokenizers} library, fit on the training text only and reused unchanged for validation and for both configurations. The total vocabulary is 500: 2 special tokens (\cc{[UNK]}, \cc{[PAD]}), the 65 distinct training characters, and 433 learned merges. Spaces become a visible marker attached to the start of the next word (drawn as an underscore in the heatmap labels, e.g.\ ``\_the''), and each newline is its own token (labelled ``$\backslash$n''), so line breaks and speaker turns are visible to the model and decoding reproduces the text exactly (checked on both splits). The training text becomes 407{,}389 tokens (2.19 characters/token), the validation text 106{,}002 (2.10). \textbf{Unseen symbols:} the base alphabet is the set of training characters, and any other character is encoded as \cc{[UNK]}. All 62 validation characters also occur in training, so validation contains 0 \cc{[UNK]} tokens.
+
+\textbf{Windows and shifted targets.} Within each split we cut windows of $N{+}1 = 51$ tokens $z$; the input is $z[0{:}50]$ and the target is $z[1{:}51]$, the same tokens shifted by one, so at every position the model is scored on the token that comes next. Training and validation windows are cut from their own token arrays, so no window crosses the split boundary. Training windows start at random positions (they may overlap). Validation uses fixed windows with stride $N=50$, so each validation target is scored exactly once: $106{,}001$ targets (the first validation token has no predecessor) $= 2{,}120$ full windows $\times\,50 + 1$. The final short window (1 target) is padded with \cc{[PAD]} to length 50, and padded targets are excluded from the loss and from the token count (\cc{ignore\_index}). Because the pads come after the real token, the causal mask keeps them out of its context. \textbf{Evaluated target tokens: 106{,}001.}
+
+\subsection{Model}
+\label{sec:model}\secdest{sec:model}
+A decoder-only Transformer built from \cc{nn.Embedding}, \cc{nn.Linear}, \cc{nn.RMSNorm} and tensor operations; no \cc{nn.Transformer}, \cc{nn.MultiheadAttention}, fused attention or pretrained weights.
+\begin{itemize}
+\item \textbf{Input:} token embeddings (dimension $d=128$) plus fixed sinusoidal positional encodings for positions 0--49.
+\item \textbf{Block (pre-norm):} $H = X + \mathrm{Attn}(\mathrm{RMSNorm}(X))$, then $Y = H + \mathrm{FFN}(\mathrm{RMSNorm}(H))$ (Lecture~8, slide~43). The FFN is Linear(128$\to$512), GELU, Linear(512$\to$128).
+\item \textbf{Causal multi-head self-attention, 4 heads of size 32:} separate query/key/value projections; scores $QK^\top/\sqrt{32}$ of shape (batch, head, query $i$, key $j$); entries with $j>i$ set to $-\infty$ \emph{before} the softmax over keys, so future weights are exactly 0; weights multiply $V$; heads are concatenated and passed through an output projection. The attention probabilities returned for plotting are taken after the softmax and before dropout.
+\item \textbf{Output:} a final RMSNorm and a separate vocabulary projection Linear(128$\to$500) giving raw logits. Weights use PyTorch's default initialization.
+\end{itemize}
+The baseline has 1 block (326{,}644 parameters); the variant has 2 blocks (524{,}660 parameters).
+
+\subsection{Training setup}
+\label{sec:train}\secdest{sec:train}
+The loss is cross-entropy on raw logits and shifted token IDs: logits of shape (64, 50, 500) are flattened to (3{,}200, 500) and targets to (3{,}200); no softmax is applied before the loss. Both configurations use exactly the same settings, seed, and sequence of training batches; only the number of blocks differs (Table~\ref{tab:setup}). Every 50 steps, and at step~0, the model is evaluated in \cc{model.eval()} under \cc{torch.no\_grad()} on all validation targets: validation loss $=$ total negative log-likelihood $/$ 106{,}001 non-padding targets, and $\mathrm{PPL}=\exp(\text{validation loss})$ (never an average of batch perplexities). The checkpoint with the lowest validation cross-entropy is saved and used for every result below. The training-curve value is the mean training-batch loss over the 50 steps before each evaluation. \textbf{Reproducibility.} The notebook saves the tokenizer (\cc{tokenizer.json}) and both selected checkpoints, and packs them with the metrics and figures into \cc{hw3\_outputs.zip}. Two separate runs of the full notebook on Colab T4 GPUs gave identical training and validation losses at every evaluation, and the same best steps and PPL; only the wall-clock times differed slightly.
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular}{ll}
+\toprule
+Setting & Value (both configurations) \\
+\midrule
+Optimizer & Adam, learning rate $10^{-3}$ (constant), default betas, no weight decay \\
+Batch size / steps & 64 windows $\times$ 50 targets / 5{,}000 steps ($\approx$39 passes over the training tokens) \\
+Regularization & dropout 0.0; gradient-norm clipping at 1.0 \\
+Evaluation & every 50 steps on all 106{,}001 validation targets \\
+Seed & 303940903 (weights and training-batch order) \\
+Hardware & NVIDIA Tesla T4 GPU on Google Colab (run date 2026-12-02 UTC) \\
+Software & Python 3.13.16, PyTorch 2.14.1+cu130, tokenizers 0.23.3, NumPy 2.4.6, matplotlib 3.10.0 \\
+\bottomrule
+\end{tabular}
+\caption{Training setup. Parameter counts and training times are in Table~\ref{tab:compare}.}
+\label{tab:setup}
+\end{table}
+
+\subsection{Correctness checks}
+\label{sec:checks}\secdest{sec:checks}
+In evaluation mode, on 4 validation windows, before training and again on both selected checkpoints: (i) every attention weight on a future key ($j>i$) is exactly 0 in every layer and head; (ii) replacing the tokens after position $t$ with random tokens ($t = 0, 9, 24, 48$) changes earlier logits by exactly 0.0, while later logits change by at least 2.1, so the test can detect a leak; (iii) our attention output matches PyTorch's reference \cc{scaled\_dot\_product\_attention} given the same weights, inputs, causal mask and dropout 0 to within $1\times10^{-6}$ (the reference is used only for this check). All three checks passed in every case.
+
+%% =====================================================================
+\clearpage
+\section{Results}
+\label{sec:results}\secdest{sec:results}
+
+\subsection{Training and validation curves}
+\label{sec:curves}\secdest{sec:curves}
+Figure~\ref{fig:loss} plots both curves for both configurations. The \textbf{training curve} is the mean cross-entropy of the training batches the model is being fit to (in nats per target token); the \textbf{validation curve} is the cross-entropy on all 106{,}001 held-out validation targets, which the model never trains on. Both start near 6.4 (random guessing over 500 tokens would give $\ln 500 = 6.2$) and fall steeply in the first 500 steps. After that the curves separate: training loss keeps falling to the end (to 2.64 for 1 block and 2.31 for 2 blocks), while validation loss bottoms out and then rises. That widening gap is \textbf{overfitting}: the models keep fitting the training text more closely while getting worse on unseen text. The 1-block model reaches its lowest validation loss at step 2{,}600 (3.506) and drifts up slowly to 3.568 at step 5{,}000. The 2-block model reaches a lower minimum earlier, at step 1{,}550 (3.467), then rises faster to 3.761. Selecting the checkpoint by validation cross-entropy keeps the minimum of each curve (circles), so the overfitting after it does not affect the reported results.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{loss_curves.pdf}
+\caption{Training (dashed) and validation (solid) cross-entropy every 50 steps for the 1-block baseline (blue) and the 2-block variant (orange). Circles mark the selected checkpoints. The y-axis starts above the step-0 values (about 6.4) to show the later steps.}
+\label{fig:loss}
+\end{figure}
+
+\subsection{Validation loss and perplexity}
+\label{sec:ppl}\secdest{sec:ppl}
+Each selected checkpoint was evaluated in \cc{model.eval()} under \cc{torch.no\_grad()} on the same 2{,}121 stride-50 windows. Validation loss is the total negative log-likelihood divided by the 106{,}001 non-padding targets; PPL is its exponential. \textbf{1 block: loss 3.5065, PPL 33.33. 2 blocks: loss 3.4667, PPL 32.03.} A PPL of 32 means the model is, on average, about as uncertain as a uniform choice among 32 of the 500 tokens. The two PPLs are comparable because the tokenizer, the validation targets and the window procedure are identical.
+
+\subsection{Attention heatmaps}
+\label{sec:attn}\secdest{sec:attn}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\textwidth,trim=0 20 0 0,clip]{attn_2-block_L1H3.png}
+\caption{Layer 1, head 3 of the 2-block model (selected checkpoint, step 1{,}550), validation window 70. Rows: query position $i$; columns: key position $j$; labels are the actual tokens (``\_'' = space before the word, ``$\backslash$n'' = newline). Word pieces attend to the start of their word (Pattern 2); everything above the diagonal is 0 (Pattern 1).}
+\label{fig:attn1}
+\end{figure}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\textwidth,trim=0 20 0 0,clip]{attn_2-block_L2H2.png}
+\caption{Layer 2, head 2 of the same checkpoint, same sequence and color scale as Figure~\ref{fig:attn1}. Vertical stripes: tokens attend to the newline or the end of the speaker name that starts the current turn (Pattern 3).}
+\label{fig:attn2}\secdest{fig:attn2}
+\end{figure}
+Figures~\ref{fig:attn1} and~\ref{fig:attn2} show two heads of the selected 2-block checkpoint (step 1{,}550) on one fixed validation sequence, window 70 (validation tokens 3{,}500--3{,}549):
+
+\begin{quote}\small
+``\ldots in, Or of the deadly seven, it is the least.\ \ ISABELLA: Which is the least?\ \ CLAUDIO: If it were''
+\end{quote}
+We chose this window before training because ``is the least'' appears twice, as 5 identical tokens, across a speaker change. Each heatmap shows probabilities after the softmax and before dropout. Row $i$ is the query token and column $j$ the key token, and each row sums to 1. Both use the same fixed 0--1 color scale. The notebook contains all 12 heads of both checkpoints on this sequence.
+
+\textbf{Pattern 1: the causal boundary.} Every cell above the diagonal is exactly 0 in both maps, because a token may attend only to itself and earlier tokens. The first token, ``in'', can see only itself, so its row is a single cell with weight 1.00. The second row splits its weight between the only two tokens it can see.
+
+\textbf{Pattern 2: word pieces look back at the start of their word (layer 1, head 3; Figure~\ref{fig:attn1}).} Subword pieces put most of their attention on the piece that starts their word, not simply on the previous token: in ``deadly'' (\_de\,$|$\,ad\,$|$\,ly), ``ad'' and ``ly'' put 0.89 and 0.82 on ``\_de''; in both copies of ``least'' (\_l\,$|$\,ea\,$|$\,st), ``ea'' puts 0.89 and 0.94 on ``\_l''. Inside the letter-by-letter name ISABELLA, ``E'', ``L'', ``L'' put 0.96, 0.80, 0.57 on ``B''. The two newlines after ``least.'' put 0.98 and 0.92 on the period, and the two after ``least?'' put 0.99 and 0.96 on the question mark.
+
+\textbf{Pattern 3: tokens anchor on the current speaker turn (layer 2, head 2; Figure~\ref{fig:attn2}).} Inside ISABELLA's line, the tokens put most of their attention on the end of her name, ``A:'' (e.g.\ 0.79 from ``Which'', 0.69 from ``?''), or on the newline after it. After CLAUDIO's name, ``If'', ``\_it'', ``\_were'' put 0.56, 0.52, 0.64 on the newline right after ``O:''. The bright vertical stripes in the map are these anchors, and each new speaker turn starts a new stripe. Earlier speeches receive almost no weight.
+
+\textbf{What the maps do not show: copying.} When ``is the least'' is repeated, none of the 12 heads (of either model) puts more than 0.02 attention from the second copy onto any token of the first. At this size and training budget, the model did not learn to look back at an earlier copy of the same phrase.
+
+These weights describe which tokens each head combined in this forward pass; a bright cell alone does not show that the token was causally important for the prediction, or that the model ``understands'' speakers or words. Testing that would require interventions such as ablating a head, which we did not run.
+
+\FloatBarrier
+\label{sec:resultsend}\secdest{sec:resultsend}
+
+%% =====================================================================
+\section{Discussion}
+\label{sec:disc}\secdest{sec:disc}
+
+\begin{table}[!htbp]
+\centering\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+Configuration & Parameters & Train time & ms/step & Best step & Best val loss & Val PPL & Val loss at 5{,}000 \\
+\midrule
+1 block (baseline) & 326{,}644 & 28.0 s & 5.6 & 2{,}600 & 3.5065 & 33.33 & 3.568 \\
+2 blocks (variant) & 524{,}660 & 43.3 s & 8.7 & 1{,}550 & \textbf{3.4667} & \textbf{32.03} & 3.761 \\
+\bottomrule
+\end{tabular}
+\caption{The two configurations (Tesla T4; 5{,}000 steps each; train time excludes the 2.9\,s and 5.5\,s spent on validation). Everything except the number of blocks is identical (Table~\ref{tab:setup}).}
+\label{tab:compare}
+\end{table}
+
+\textbf{What the controlled change did.} Adding a second block (+60\% parameters) lowered the best validation loss by 0.040 nats (PPL 33.33 $\rightarrow$ 32.03) and reached its best checkpoint about 1{,}000 steps sooner, but it also overfit sooner and harder: after step 1{,}550 its validation loss rose by 0.29, against 0.06 for the baseline after its best step. Both models reached their best validation loss at about the same training loss (2.82), which suggests that on this data the point where memorizing the training text starts to hurt depends more on how closely the training text is fit than on model size; the larger model simply gets there faster. The comparison is fair because the split, tokenizer, context length, seed, batch order, optimizer and step budget were the same, and PPL was computed on the same 106{,}001 targets. It is still one run per configuration, so a 0.04-nat difference could change with another seed.
+
+\textbf{Stability.} Neither loss curve shows spikes for either model. Gradient clipping (norm 1.0) triggered on 2 of 5{,}000 steps for the 1-block model and on 915 for the 2-block model, but 914 of those came after step 3{,}000, the largest gradient norm was only 1.16, and the 2-block model's average gradient norm rose steadily from 0.50 (steps 1--500) to 1.03 (steps 4{,}001--5{,}000). This is consistent with clipping being a symptom of late overfitting, with gradients growing as the larger model fits the training text more tightly, rather than with the learning rate being unstable from the start. It happened long after the selected checkpoint, so it does not affect the reported numbers.
+
+\textbf{What the attention maps revealed.} The heads learned local, structural patterns: grouping word pieces back to the start of their word in layer 1 (the 1-block baseline's head 3 shows the same pattern, e.g.\ ``ly'' and ``ea'' put 0.95 on ``\_de'' and ``\_l''), and tracking the current speaker turn in layer 2. They did not learn to copy repeated phrases. This fits the PPL of about 32: the model has learned spelling, word boundaries and play formatting, but not long-range reuse of earlier text.
+
+\textbf{What positional encoding and masking contribute.} Without positional information, attention sees an unordered set of tokens, so it could not tell which ``\_l'' a piece belongs to or which newline is the \emph{most recent} one. Both Pattern 2 and Pattern 3 depend on position: the anchor is always the nearest word start or speaker turn, not an earlier identical token. (We did not ablate the positional encoding, so this is an argument from the maps, not a measured effect.) The causal mask is what makes next-token training valid: without it, position $i$ could read token $i{+}1$, its own target, and the loss would be meaningless. Our checks confirm that future attention weights are exactly 0 and that changing future tokens leaves earlier logits unchanged.
+
+\textbf{Runtime and memory.} On the T4 each training step took 5.6\,ms (1 block) and 8.7\,ms (2 blocks), and a full validation pass (106{,}001 targets) about 0.03\,s and 0.06\,s; each model trained in under a minute. Time per step grew with the number of blocks, since each block adds its attention and FFN work. The attention scores are small at $N=50$: 64 windows $\times$ 4 heads $\times$ $50 \times 50$ float32 values $\approx$ 2.6\,MB per layer. By contrast, the evaluation logits are $512 \times 50 \times 500$ values $\approx$ 51\,MB per batch. Peak GPU memory was 269\,MB and 316\,MB, so memory was not a constraint. On the throttled laptop CPU used for testing, a 2-block step took about 2.2\,s, so the GPU, not the model, made the 5{,}000-step budget practical.
+
+\textbf{Limitations.} One seed and one run per configuration; the checkpoint was selected on the same validation set we report, so the best losses are slightly optimistic and there is no test set; the attention analysis covers one 50-token sequence; and attention weights show what each head combined, not which tokens were causally important for the prediction.
+\label{sec:discend}\secdest{sec:discend}
+
+%% =====================================================================
+\clearpage
+\section{AI Tool Disclosure}
+\label{sec:ai}\secdest{sec:ai}
+\textbf{Tools.} Claude Code with Claude Opus 5.5 (high effort); no other AI tools. \textbf{Claude} wrote all of the code and the report text, prepared the multiple-choice decision questions with hints and explanations, tested the notebook on a CPU, found and fixed a bug in its own loss plot after the first Colab run (I then re-ran the notebook), and computed the attention statistics in Section~\ref{sec:attn}. \textbf{I} downloaded the data, set the report's structure, and made every design decision from the options Claude laid out: tokenizer and vocabulary, unseen-symbol handling, $N$, padding of the final window, model size, the 1~$\rightarrow$~2 block change, optimizer and learning rate, dropout, batch size and steps, positional encoding, norm placement, activation, clipping, schedule, evaluation interval, seed, initialization, the heatmap sequence and the heads shown. For $N$ and the heads shown I took Claude's recommendation; I chose window 70 over Claude's suggestion. I ran the notebook on a Colab T4, interpreted the clipping evidence as late overfitting before Claude gave its view, and checked that Table~\ref{tab:compare} matches the notebook.
+\label{sec:aiend}\secdest{sec:aiend}
+
+%% =====================================================================
+\section*{Colab Notebook}
+\label{sec:colab}\secdest{sec:colab}
+\noindent\leavevmode{\small\weblink{https://colab.research.google.com/drive/1auDsmoNwMbwGiLmqv260znSQJxfvK_Qc?usp=sharing}}
+
+\end{document}
