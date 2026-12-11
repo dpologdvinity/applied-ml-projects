@@ -32,7 +32,7 @@ jobs:
           cache: pip
 
       - name: Install checkers
-        run: python -m pip install --quiet ruff nbformat
+        run: python -m pip install --quiet ruff==0.17.6 nbformat
 
       - name: Ruff (notebook code cells)
         run: ruff check .
@@ -47,6 +47,11 @@ jobs:
           PY
 
       - name: No absolute home paths or secrets in tracked files
+        # `! cmd` is ignored by `set -e`, so each check exits explicitly.
         run: |
-          ! git grep -n -E '/home/[a-z]+/|/Users/[A-Za-z]+/' -- . ':!.github/workflows/ci.yml'
-          ! git grep -n -E 'KAGGLE_KEY=|api_key\s*=\s*"[A-Za-z0-9]{16,}' -- . ':!.github/workflows/ci.yml'
+          if git grep -n -E '/home/[a-z]+/|/Users/[A-Za-z]+/' -- . ':!.github/workflows/ci.yml'; then
+            echo "absolute home path found"; exit 1
+          fi
+          if git grep -n -E 'KAGGLE_KEY=|api_key\s*=\s*"[A-Za-z0-9]{16,}' -- . ':!.github/workflows/ci.yml'; then
+            echo "secret-like string found"; exit 1
+          fi

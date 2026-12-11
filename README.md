@@ -28,7 +28,8 @@ included. 172 patients have a cholesterol of exactly 0, which is not survivable,
 become missing values before imputation (otherwise the imputer would fill only the 30 visible
 gaps and leave 172 fake zeros). Dropping incomplete rows would leave 299 patients, 297 of them
 from Cleveland, so the notebook imputes instead, fitting medians on the training split only.
-Split: 734 training patients, 184 held-out test patients, stratified.
+Two duplicate rows are dropped (918 patients remain). Split: 734 training patients, 184 held-out
+test patients, stratified.
 
 **Models and results** (test set, threshold 0.5):
 
@@ -106,16 +107,17 @@ their data; for the credit-default notebook, follow
 notebook trains in under a minute per configuration on a T4 GPU and also runs on a CPU (slower).
 
 The Kaggle copies in [`kaggle/`](kaggle/) are generated from these notebooks by
-`kaggle/push.py`, which only changes the data paths to Kaggle's read-only `/kaggle/input` mounts.
+`kaggle/push.py`, which adds a header cell linking back here and changes the data paths to
+Kaggle's read-only `/kaggle/input` mounts.
 
 ## My role and AI tools
 
-I designed the analyses and the experiments, made every modelling decision (datasets, cleaning
-rules, features, model families, hyperparameter ranges, metrics, the controlled comparisons) and
-wrote the interpretations. I used Claude Code while building the notebooks and reports, and an
-independent Codex review on the first two; each report ends with an AI Tool Usage Disclosure
-section that states what I did and what the tools did. The course allowed AI tools and asked us
-to be ready to explain our own code.
+I chose the datasets and the questions, picked the cleaning, feature and modelling choices from
+the options Claude Code laid out, answered the guided interpretation questions, reviewed the
+outputs and had Codex review the first two studies independently. Claude Code wrote the notebook
+code and drafted the report text. Each report ends with an AI Tool Usage Disclosure section that
+states the split exactly; the course allowed AI tools and asked us to be ready to explain our
+own code.
 
 ## Layout
 

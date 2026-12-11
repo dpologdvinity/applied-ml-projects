@@ -29,9 +29,9 @@ HEADER = (
     "**Kaggle copy** of [`dpologdvinity/applied-ml-projects/{folder}`]({repo}/tree/master/{folder}), "
     "coursework for Columbia's Applied Machine Learning course (COMS 4995, Fall 2026). "
     "The submitted report (PDF) is [here]({repo}/blob/master/{folder}/report/{report}).\n\n"
-    "I designed the analysis and the experiments, made every modelling decision and wrote the "
-    "interpretations; the report's AI Tool Usage Disclosure section states what I did and what "
-    "AI tools did.\n\n"
+    "I chose the dataset and the modelling choices from options Claude Code laid out and answered "
+    "the guided interpretation questions; Claude Code wrote the notebook code and drafted the "
+    "report, and the report's AI Tool Usage Disclosure section states the split exactly.\n\n"
     "{data_note}"
 )
 
@@ -98,8 +98,11 @@ def patch_notebook(project: str, spec: dict) -> dict:
     nb = json.loads((ROOT / project / spec["notebook"]).read_text(encoding="utf-8"))
     for old, new in spec["patches"]:
         hits = [c for c in nb["cells"] if c["cell_type"] == "code" and old in "".join(c["source"])]
-        if len(hits) != 1:
-            raise SystemExit(f"{project}: patch matched {len(hits)} cells, expected 1:\n{old}")
+        occurrences = sum("".join(c["source"]).count(old) for c in hits)
+        if len(hits) != 1 or occurrences != 1:
+            raise SystemExit(
+                f"{project}: patch matched {occurrences} time(s) in {len(hits)} cell(s), expected 1:\n{old}"
+            )
         cell = hits[0]
         cell["source"] = "".join(cell["source"]).replace(old, new, 1).splitlines(keepends=True)
     header = HEADER.format(
@@ -125,6 +128,9 @@ def build(project: str) -> Path:
 def main(argv: list[str]) -> None:
     build_only = "--build-only" in argv
     names = [a for a in argv if not a.startswith("--")] or list(PROJECTS)
+    unknown = [n for n in names if n not in PROJECTS]
+    if unknown:
+        raise SystemExit(f"unknown project(s) {unknown}; choose from {list(PROJECTS)}")
     for name in names:
         folder = build(name)
         print(f"built {folder.relative_to(ROOT)}")
