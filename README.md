@@ -1,7 +1,6 @@
 # Applied Machine Learning coursework
 
 [![CI](https://github.com/dpologdvinity/applied-ml-projects/actions/workflows/ci.yml/badge.svg)](https://github.com/dpologdvinity/applied-ml-projects/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 
 Three end-to-end studies from Columbia's Applied Machine Learning course (COMS 4995, Fall 2026):
@@ -12,9 +11,9 @@ figures the notebook produced. Every notebook also runs on Kaggle.
 
 | Project | Question | Result | Notebook | Kaggle | Report |
 | --- | --- | --- | --- | --- | --- |
-| [Heart disease](heart-disease/) | On all 920 UCI patients from four hospitals, how do Naive Bayes and linear classifiers compare, and what does Laplace smoothing buy? | Best test AUC 0.881 (Bernoulli NB), best accuracy 0.821 (linear models); smoothing cut small-sample log-loss from 3.39 to 0.88 | [uci-heart-disease.ipynb](heart-disease/uci-heart-disease.ipynb) | [notebook](https://www.kaggle.com/code/kaitlynbassford/uci-heart-disease-920-patients-nb-vs-linear) | [PDF](heart-disease/report/Bassford_A1_Report.pdf) |
-| [Credit default](credit-default/) | On 30,000 Home Credit applicants with 8% defaults, does gradient boosting or an MLP predict default better, and at what cost? | Test average precision 0.210 vs 0.211, a statistical tie (bootstrap 95% CI of the difference −0.021 to +0.020); boosting trained 4–5× faster | [hw2_home_credit.ipynb](credit-default/hw2_home_credit.ipynb) | [notebook](https://www.kaggle.com/code/kaitlynbassford/home-credit-default-xgboost-vs-mlp) | [PDF](credit-default/report/Bassford_A2_Report.pdf) |
-| [Tiny Shakespeare Transformer](tiny-shakespeare-transformer/) | What does a second Transformer block do to a from-scratch next-token model under a fixed training budget? | Validation perplexity 33.33 → 32.03 over 106,001 targets; the 2-block model peaked about 1,000 steps earlier and overfit sooner | [hw3_tiny_shakespeare_transformer.ipynb](tiny-shakespeare-transformer/hw3_tiny_shakespeare_transformer.ipynb) | [notebook](https://www.kaggle.com/code/kaitlynbassford/tiny-shakespeare-transformer-1-vs-2-blocks) | [PDF](tiny-shakespeare-transformer/report/Bassford_A3_Report.pdf) |
+| [Heart disease](heart-disease/) | On all 920 UCI patients from four hospitals, how do Naive Bayes and linear classifiers compare, and what does Laplace smoothing buy? | Best test AUC 0.881 (Bernoulli NB), best accuracy 0.821 (linear models); smoothing cut small-sample log-loss from 3.39 to 0.88 | [uci-heart-disease.ipynb](heart-disease/uci-heart-disease.ipynb) | [notebook](https://www.kaggle.com/code/kaitlynbassford/uci-heart-disease-920-patients-nb-vs-linear) | [PDF](heart-disease/report/heart-disease-report.pdf) |
+| [Credit default](credit-default/) | On 30,000 Home Credit applicants with 8% defaults, does gradient boosting or an MLP predict default better, and at what cost? | Test average precision 0.210 vs 0.211, a statistical tie (bootstrap 95% CI of the difference −0.021 to +0.020); boosting trained 4–5× faster | [hw2_home_credit.ipynb](credit-default/hw2_home_credit.ipynb) | [notebook](https://www.kaggle.com/code/kaitlynbassford/home-credit-default-xgboost-vs-mlp) | [PDF](credit-default/report/credit-default-report.pdf) |
+| [Tiny Shakespeare Transformer](tiny-shakespeare-transformer/) | What does a second Transformer block do to a from-scratch next-token model under a fixed training budget? | Validation perplexity 33.33 → 32.03 over 106,001 targets; the 2-block model peaked about 1,000 steps earlier and overfit sooner | [hw3_tiny_shakespeare_transformer.ipynb](tiny-shakespeare-transformer/hw3_tiny_shakespeare_transformer.ipynb) | [notebook](https://www.kaggle.com/code/kaitlynbassford/tiny-shakespeare-transformer-1-vs-2-blocks) | [PDF](tiny-shakespeare-transformer/report/tiny-shakespeare-transformer-report.pdf) |
 
 ## Heart disease: 920 patients, not 303
 
@@ -128,8 +127,8 @@ tiny-shakespeare-transformer/  notebook, report, figures, artifacts/ (metrics an
 kaggle/                        kernel metadata and the script that publishes the Kaggle copies
 ```
 
-## License
+## Data
 
-[MIT](LICENSE) for the code and notebooks. The datasets belong to their publishers: UCI Heart
+The datasets belong to their publishers: UCI Heart
 Disease (CC BY 4.0), Home Credit Default Risk (Kaggle competition rules) and Tiny Shakespeare
 (Project Gutenberg text, via Karpathy's repository).

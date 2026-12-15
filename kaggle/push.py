@@ -38,7 +38,7 @@ HEADER = (
 PROJECTS: dict[str, dict] = {
     "heart-disease": {
         "notebook": "uci-heart-disease.ipynb",
-        "report": "Bassford_A1_Report.pdf",
+        "report": "heart-disease-report.pdf",
         "data_note": (
             "**Data on Kaggle.** The code downloads the four hospital files straight from the UCI "
             "repository (internet is enabled). The attached dataset is the same 920-row table, kept "
@@ -48,7 +48,7 @@ PROJECTS: dict[str, dict] = {
     },
     "credit-default": {
         "notebook": "hw2_home_credit.ipynb",
-        "report": "Bassford_A2_Report.pdf",
+        "report": "credit-default-report.pdf",
         "data_note": (
             "**Data on Kaggle.** `application_train.csv` is read from the attached Home Credit "
             "Default Risk competition data at `/kaggle/input/home-credit-default-risk/`; the "
@@ -72,7 +72,7 @@ PROJECTS: dict[str, dict] = {
     },
     "tiny-shakespeare-transformer": {
         "notebook": "hw3_tiny_shakespeare_transformer.ipynb",
-        "report": "Bassford_A3_Report.pdf",
+        "report": "tiny-shakespeare-transformer-report.pdf",
         "data_note": (
             "**Data on Kaggle.** `input.txt` is copied from the attached Tiny Shakespeare dataset "
             "(same SHA-256 as the 2026-12-01 download the notebook checks for); the download is "
