@@ -1,7 +1,7 @@
 {
   "id": "kaitlynbassford/home-credit-default-xgboost-vs-mlp",
   "title": "Home Credit Default: XGBoost vs MLP",
-  "code_file": "hw2_home_credit.ipynb",
+  "code_file": "home-credit-default.ipynb",
   "language": "python",
   "kernel_type": "notebook",
   "is_private": "false",

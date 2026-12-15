@@ -1,7 +1,7 @@
 {
   "id": "kaitlynbassford/tiny-shakespeare-transformer-1-vs-2-blocks",
   "title": "Tiny Shakespeare Transformer: 1 vs 2 Blocks",
-  "code_file": "hw3_tiny_shakespeare_transformer.ipynb",
+  "code_file": "tiny-shakespeare-transformer.ipynb",
   "language": "python",
   "kernel_type": "notebook",
   "is_private": "false",

@@ -47,7 +47,7 @@ PROJECTS: dict[str, dict] = {
         "patches": [],
     },
     "credit-default": {
-        "notebook": "hw2_home_credit.ipynb",
+        "notebook": "home-credit-default.ipynb",
         "report": "credit-default-report.pdf",
         "data_note": (
             "**Data on Kaggle.** `application_train.csv` is read from the attached Home Credit "
@@ -71,7 +71,7 @@ PROJECTS: dict[str, dict] = {
         ],
     },
     "tiny-shakespeare-transformer": {
-        "notebook": "hw3_tiny_shakespeare_transformer.ipynb",
+        "notebook": "tiny-shakespeare-transformer.ipynb",
         "report": "tiny-shakespeare-transformer-report.pdf",
         "data_note": (
             "**Data on Kaggle.** `input.txt` is copied from the attached Tiny Shakespeare dataset "
