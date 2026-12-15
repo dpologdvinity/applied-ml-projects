@@ -1,5 +1,6 @@
 # Applied Machine Learning coursework
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 
 Three end-to-end studies from Columbia's Applied Machine Learning course (COMS 4995, Fall 2026):
@@ -126,8 +127,8 @@ tiny-shakespeare-transformer/  notebook, report, figures, artifacts/ (metrics an
 kaggle/                        kernel metadata and the script that publishes the Kaggle copies
 ```
 
-## Data
+## License
 
-The datasets belong to their publishers: UCI Heart
+[MIT](LICENSE) for the code and notebooks. The datasets belong to their publishers: UCI Heart
 Disease (CC BY 4.0), Home Credit Default Risk (Kaggle competition rules) and Tiny Shakespeare
 (Project Gutenberg text, via Karpathy's repository).
