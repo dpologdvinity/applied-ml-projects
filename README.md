@@ -109,15 +109,6 @@ The Kaggle copies in [`kaggle/`](kaggle/) are generated from these notebooks by
 `kaggle/push.py`, which adds a header cell linking back here and changes the data paths to
 Kaggle's read-only `/kaggle/input` mounts.
 
-## My role and AI tools
-
-I chose the datasets and the questions, picked the cleaning, feature and modelling choices from
-the options Claude Code laid out, answered the guided interpretation questions, reviewed the
-outputs and had Codex review the first two studies independently. Claude Code wrote the notebook
-code and drafted the report text. Each report ends with an AI Tool Usage Disclosure section that
-states the split exactly; the course allowed AI tools and asked us to be ready to explain our
-own code.
-
 ## Layout
 
 ```
