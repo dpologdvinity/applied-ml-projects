@@ -109,15 +109,6 @@ The Kaggle copies in [`kaggle/`](kaggle/) are generated from these notebooks by
 `kaggle/push.py`, which adds a header cell linking back here and changes the data paths to
 Kaggle's read-only `/kaggle/input` mounts.
 
-## Layout
-
-```
-heart-disease/                 notebook, report (PDF + LaTeX), figures and the results table
-credit-default/                notebook, report, figures (tables as CSV/JSON), data/README.md
-tiny-shakespeare-transformer/  notebook, report, figures, artifacts/ (metrics and attention stats)
-kaggle/                        kernel metadata and the script that publishes the Kaggle copies
-```
-
 ## License
 
 [MIT](LICENSE) for the code and notebooks. The datasets belong to their publishers: UCI Heart
